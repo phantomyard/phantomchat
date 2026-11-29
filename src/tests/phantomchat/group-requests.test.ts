@@ -100,8 +100,10 @@ describe('planGroupRequest — membership', () => {
     expect(planGroupRequest(rm)).toEqual({op: 'remove', target: ROBBIE});
   });
 
-  it('refuses membership changes in a session', () => {
-    expect(planGroupRequest(facts({group: group({kind: 'session'})})).op).toBe('refuse');
+  it('allows membership changes in a session, under the same rules as a group', () => {
+    const session = group({kind: 'session'});
+    expect(planGroupRequest(facts({group: session}))).toEqual({op: 'add', target: KAI});
+    expect(planGroupRequest(facts({group: session, target: {pubkey: CORINNE, kind: 'human'}})).op).toBe('refuse');
   });
 
   it('passes a resolution error back as an error', () => {

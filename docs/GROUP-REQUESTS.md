@@ -27,7 +27,7 @@ The app checks every request on the admin's own device
 |---|---|
 | Group | It is not on this device, or this account is not its admin, or it is archived. |
 | Requester | It is not a current member, or it is not a **Phantom** contact of this account. |
-| Add / remove | The group is a session (a session has one phantom). The target is not a Phantom contact (a person, a provider, or a stranger). The target is the admin. |
+| Add / remove | The target is not a Phantom contact (a person, a provider, or a stranger). The target is the admin. |
 | Rename | The group is not a session. A person chose the current title. The new title is empty. |
 | Rename with `asked` | The new title is empty. (A group, or a session a person titled, is renamed.) |
 
