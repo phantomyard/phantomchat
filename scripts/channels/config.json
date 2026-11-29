@@ -309,8 +309,8 @@
     },
     "src/lib/phantomchat/crdt-sync.ts": {
       "stable": "7830591c589e574ac85b5c76b9ec990b6eb0897c454da709d2b4ff67b9bed0b8",
-      "preview": "c351630531418e320869ca652667fb7b9f9e1bc9ee2df64558cc3e7423c54849",
-      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. PR515: opt-in index-addressed snapshot sharding only for monotonic max-wins domains without tombstones; legacy single-snapshot reads remain. Encryption and event kind are unchanged; shard d/t addresses are additive."
+      "preview": "711a0811b6b0d8cf0f6509f75865c9ae1adf9b820d377b210bf03a75495e32f4",
+      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. PR515: opt-in index-addressed snapshot sharding only for monotonic max-wins domains without tombstones; legacy single-snapshot reads remain. Encryption and event kind are unchanged; shard d/t addresses are additive. PR515 review fix: the shard read path also folds the legacy bare-d snapshot, so a pre-shard device's read-cursor advances are no longer ignored once shards exist; both sources go through the domain merge and an unreadable one still yields unavailable. No schema, encryption, event-kind or address change."
     },
     "src/lib/phantomchat/ensure-sender-user-injected.ts": {
       "stable": "9b1386f4af1d93ea6ef66556bd8400032b7a25dd2c8320b4963df2fc442b63be",

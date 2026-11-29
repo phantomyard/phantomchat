@@ -517,6 +517,11 @@ export class CrdtSync<T> {
    * and leave it untouched rather than clobber it with stale local data.
    */
   private async fetchRemote(): Promise<RemoteFetch<T>> {
+    const merge = this.deps.merge ?? mergeMaps;
+    let map: SyncMap<T> = {};
+    let version: number | undefined;
+    let found = false;
+
     if(this.deps.shard && this.deps.chatAPI.queryTaggedEvents) {
       let shards;
       try {
@@ -526,25 +531,24 @@ export class CrdtSync<T> {
         return {status: 'unavailable'};
       }
 
-      if(shards.length) {
-        const merge = this.deps.merge ?? mergeMaps;
-        let map: SyncMap<T> = {};
-        let version: number | undefined;
-        for(const shard of shards) {
-          const snap = this.decodeSnapshot(shard.content);
-          if(!snap) return {status: 'unavailable'};
-          map = Object.assign({}, map, merge(map, snap.map));
-          version = version === undefined ? snap.version : Math.max(version, snap.version);
-        }
-
-        return {status: 'ok', map, version: version as number};
+      for(const shard of shards) {
+        const snap = this.decodeSnapshot(shard.content);
+        if(!snap) return {status: 'unavailable'};
+        map = merge(map, snap.map);
+        version = version === undefined ? snap.version : Math.max(version, snap.version);
+        found = true;
       }
-
-      // No shards on the relay yet: fall through to the legacy single-snapshot
-      // address, so a map published by an older build still reconciles (and
-      // seeds the first sharded write).
     }
 
+    // ALWAYS consult the legacy single-snapshot address, even once shards
+    // exist. A device still running a pre-shard build keeps publishing only
+    // there; returning the shard map alone would ignore its read-cursor
+    // advances forever, leaving newly-read messages unread across devices
+    // (#515 review blocker). Folding both sources is safe: for a max-wins,
+    // tombstone-free domain (read-state) it is order-free, and for mergeMaps
+    // a stale live entry cannot clear a durable delete without a
+    // `deliberateAddAt`, so a stale legacy snapshot can only assert an OLDER
+    // fact.
     let ev;
     try {
       ev = await this.deps.chatAPI.queryLatestEvent({
@@ -556,12 +560,17 @@ export class CrdtSync<T> {
       console.warn(this.tag, 'relay query failed', err);
       return {status: 'unavailable'};
     }
-    if(!ev) return {status: 'absent'};
 
-    const snap = this.decodeSnapshot(ev.content);
-    if(!snap) return {status: 'unavailable'};
+    if(ev) {
+      const snap = this.decodeSnapshot(ev.content);
+      if(!snap) return {status: 'unavailable'};
+      map = merge(map, snap.map);
+      version = version === undefined ? snap.version : Math.max(version, snap.version);
+      found = true;
+    }
 
-    return {status: 'ok', map: snap.map, version: snap.version};
+    if(!found) return {status: 'absent'};
+    return {status: 'ok', map, version: version as number};
   }
 
   /**

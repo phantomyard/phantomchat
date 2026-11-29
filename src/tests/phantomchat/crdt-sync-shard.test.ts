@@ -49,9 +49,9 @@ class FakeRelay {
   }
 }
 
-function makeAdapter(initial: SyncMap<Item> = {}) {
+function makeAdapter<T = Item>(initial: SyncMap<T> = {}) {
   const state = {map: initial};
-  const adapter: LocalAdapter<Item> = {
+  const adapter: LocalAdapter<T> = {
     read: async() => ({...state.map}),
     apply: async(merged) => {
       state.map = merged;
@@ -60,11 +60,12 @@ function makeAdapter(initial: SyncMap<Item> = {}) {
   return {adapter, state};
 }
 
-function makeSync(relay: FakeRelay, adapter: LocalAdapter<Item>, opts: {shard?: boolean} = {}) {
-  return new CrdtSync<Item>({
+function makeSync(relay: FakeRelay, adapter: LocalAdapter<any>, opts: {shard?: boolean, merge?: any} = {}) {
+  return new CrdtSync<any>({
     dTag: D_TAG,
     version: VERSION,
     shard: opts.shard,
+    merge: opts.merge,
     chatAPI: relay as any,
     adapter,
     encrypt: (s) => s,
@@ -223,5 +224,81 @@ describe('CrdtSync sharded publish', () => {
 
     expect(merged['conv-1'].data.lastReadMid).toBe(1200);
     expect(reader).toBeTruthy();
+  });
+});
+
+describe('mixed-version migration: shards AND the legacy bare-d snapshot (#515 review)', () => {
+  /** One read-state entry, as the domain merge folds it. */
+  const cursor = (mid: number): SyncMap<ReadStateData> => ({
+    'conv-1': {id: 'conv-1', updatedAt: 0, data: {lastReadMid: mid}}
+  });
+
+  const putShard = (relay: FakeRelay, index: number, mid: number) => relay.slots.set(`${D_TAG}/shard/${index}`, {
+    kind: 30078,
+    created_at: index + 1,
+    tags: [['d', `${D_TAG}/shard/${index}`], ['t', D_TAG]],
+    content: JSON.stringify({version: VERSION, items: cursor(mid)})
+  });
+
+  const putLegacy = (relay: FakeRelay, content: string, created_at = 9) => relay.slots.set(D_TAG, {
+    kind: 30078,
+    created_at,
+    tags: [['d', D_TAG]],
+    content
+  });
+
+  it('does not ignore a newer read cursor published by a still-running pre-shard device', async() => {
+    const relay = new FakeRelay();
+    putShard(relay, 0, 500);
+    // The older device never learned about shards: it keeps writing the bare
+    // d-tag, and it has read up to 1200 since.
+    putLegacy(relay, JSON.stringify({version: VERSION, items: cursor(1200)}));
+
+    const {adapter, state} = makeAdapter<ReadStateData>({});
+    const sync = makeSync(relay, adapter, {shard: true, merge: mergeReadStateMaps});
+
+    expect(await sync.reconcile()).toBe('merged-applied');
+    expect(state.map['conv-1'].data.lastReadMid).toBe(1200);
+  });
+
+  it('lets the shard cursor win when the legacy snapshot is the older one', async() => {
+    const relay = new FakeRelay();
+    putShard(relay, 0, 1200);
+    putLegacy(relay, JSON.stringify({version: VERSION, items: cursor(500)}), 1);
+
+    const {adapter, state} = makeAdapter<ReadStateData>({});
+    const sync = makeSync(relay, adapter, {shard: true, merge: mergeReadStateMaps});
+
+    expect(await sync.reconcile()).toBe('merged-applied');
+    expect(state.map['conv-1'].data.lastReadMid).toBe(1200);
+  });
+
+  it('keeps entries that only the legacy snapshot still carries', async() => {
+    const relay = new FakeRelay();
+    putShard(relay, 0, 500);
+    putLegacy(relay, JSON.stringify({version: VERSION, items: {
+      'conv-1': cursor(900)['conv-1'],
+      'conv-2': {id: 'conv-2', updatedAt: 0, data: {lastReadMid: 42}}
+    }}));
+
+    const {adapter, state} = makeAdapter<ReadStateData>({});
+    const sync = makeSync(relay, adapter, {shard: true, merge: mergeReadStateMaps});
+
+    expect(await sync.reconcile()).toBe('merged-applied');
+    expect(state.map['conv-1'].data.lastReadMid).toBe(900);
+    expect(state.map['conv-2'].data.lastReadMid).toBe(42);
+  });
+
+  it('still treats an unreadable legacy snapshot as unavailable while shards exist', async() => {
+    const relay = new FakeRelay();
+    putShard(relay, 0, 500);
+    putLegacy(relay, 'not-a-snapshot');
+    relay.publishes.length = 0;
+
+    const {adapter} = makeAdapter(bigMap(60));
+    const sync = makeSync(relay, adapter, {shard: true, merge: mergeReadStateMaps});
+
+    expect(await sync.publish()).toBe(false);
+    expect(relay.publishes).toHaveLength(0);
   });
 });
