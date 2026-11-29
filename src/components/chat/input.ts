@@ -4231,6 +4231,15 @@ export default class ChatInput {
     const {noWebPage} = this;
     const sendingParams = this.chat.getMessageSendingParams();
 
+    // Snapshot the forward state before any send runs: the sendText branch
+    // below calls onMessageSent(true), whose clearHelper() wipes
+    // this.forwarding BEFORE the forward block at the bottom reads it. A
+    // forward sent together with a comment was therefore silently dropped —
+    // only the comment published, and the helper bubble tore down as if the
+    // whole thing had gone out. Reply is immune to this: replyToMsgId is
+    // baked into sendingParams above, before any send runs.
+    const forwardingState = this.forwarding ? copy(this.forwarding) : undefined;
+
     const {value, entities} = getRichValueWithCaret(this.messageInputField.input, true, false);
     const trimmedValue = value.trim();
 
@@ -4315,8 +4324,10 @@ export default class ChatInput {
     }
 
     // * wait for sendText set messageId for invokeAfterMsg
-    if(this.forwarding) {
-      const forwarding = copy(this.forwarding);
+    // (gated on the snapshot taken above, not on live state: by the time we
+    // get here the comment send may already have cleared the helper)
+    if(forwardingState) {
+      const forwarding = forwardingState;
       // setTimeout(() => {
       for(const fromPeerId in forwarding) {
         const mids = forwarding[fromPeerId];

@@ -284,8 +284,8 @@
     },
     "src/components/chat/input.ts": {
       "stable": "00902fb8dd1f3fb11ad72d8746fcbde66f54daf52e8d6c77f2c664f208e8bdb5",
-      "preview": "21e7972a787990feba058cc4ebfdc698c88c831f00e8d14b7f3c7b5fc031117d",
-      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review."
+      "preview": "7e88bf49d75f94f9e1ebd39a94071a214838d2508887e1407651c8de417a41ed",
+      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review. Forward-with-comment fix: sendMessageInner snapshots the pending forward state before the send branches run, so the comment's onMessageSent/clearHelper teardown no longer drops the forwards. Send-ordering only; no schema, stored-format, identity or wire change."
     },
     "src/lib/phantomchat/phantomchat-message-handler.ts": {
       "stable": "9d6ed16c9b03e75a8ddda77de59b2aa883c0928bbfca5cb0fad8d59c2991784e",
