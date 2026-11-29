@@ -17,6 +17,7 @@ import {isControlEvent, getGroupIdFromRumor} from './group-control-messages';
 import {getMsSlotFromTags} from './nostr-crypto';
 import {isVoiceModelsRumor, handleVoiceModelsRumor} from './voice-models-remote';
 import {isLocalToolsRumor} from './local-tools-wire';
+import {isGroupRequestRumor} from './group-requests-wire';
 import {isSyncNudgeRumor, parseSyncNudge, SYNC_NUDGE_DEVICE_ID, SYNC_NUDGE_MAX_AGE_SECONDS} from './sync-nudge';
 import {handleSyncNudge} from './phantomchat-sync-triggers';
 import {waveformToBase64} from './phantomchat-media-shape';
@@ -274,6 +275,18 @@ export async function handleRelayMessage(
       .catch((err) => ctx.log.warn('[ChatAPI] local tools message failed:', err));
     }
     return {action: 'skipped', reason: 'local_tools'};
+  }
+
+  // 0b2. Phantom group requests (docs/GROUP-REQUESTS.md) are never a chat
+  //      message either. A phantom asks this account, as the group's admin,
+  //      to add or remove a phantom or rename a session; group-requests.ts
+  //      checks the rules and answers. Not awaited: the change publishes.
+  if(isGroupRequestRumor(msg.tags)) {
+    if(msg.from !== ctx.ownId) {
+      void import('./group-requests').then(({handleGroupRequestRumor}) => handleGroupRequestRumor(msg))
+      .catch((err) => ctx.log.warn('[ChatAPI] group request failed:', err));
+    }
+    return {action: 'skipped', reason: 'group_request'};
   }
 
   // 0c. Sync nudge from another of my devices (sync-nudge.ts): reconcile now.

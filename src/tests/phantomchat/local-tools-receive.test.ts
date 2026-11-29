@@ -46,3 +46,14 @@ describe('local tools on the receive path', () => {
     expect(handleLocalToolsRumor).not.toHaveBeenCalled();
   });
 });
+
+describe('group requests on the receive path', () => {
+  it('are skipped before anything renders', async() => {
+    const {handleRelayMessage} = await import('@lib/phantomchat/chat-api-receive');
+    const c = ctx();
+    const msg = {...rumor(PHANTOM, [['phantomchat-group-request', '1'], ['control', 'true']]), content: JSON.stringify({type: 'phantomchat-group-request', t: 'request'})};
+    const res = await handleRelayMessage(msg, c);
+    expect(res).toEqual({action: 'skipped', reason: 'group_request'});
+    expect(c.onMessage).not.toHaveBeenCalled();
+  });
+});

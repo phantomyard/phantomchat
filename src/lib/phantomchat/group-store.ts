@@ -196,7 +196,8 @@ export class GroupStore {
     updates: Partial<Pick<GroupRecord, 'name' | 'description' | 'avatar'>> & {
       archivedAt?: number | null,
       pinnedAt?: number | null,
-      unreadMarkAt?: number | null
+      unreadMarkAt?: number | null,
+      autoName?: string
     },
     infoTsSec = Math.floor(Date.now() / 1000)
   ): Promise<void> {
@@ -209,6 +210,7 @@ export class GroupStore {
     if(updates.name !== undefined) existing.name = updates.name;
     if(updates.description !== undefined) existing.description = updates.description;
     if(updates.avatar !== undefined) existing.avatar = updates.avatar;
+    if(updates.autoName !== undefined) existing.autoName = updates.autoName;
     if(updates.archivedAt !== undefined) {
       // `null` = unarchive, stored as an explicit 0 rather than deleted. An
       // ABSENT field is what an older client republishes, and the groups CRDT

@@ -218,6 +218,15 @@ export interface GroupRecord {
    * "Mark as unread" sets. `0` = explicitly cleared.
    */
   unreadMarkAt?: number;
+  /**
+   * The exact name a SESSION was last given automatically — by the first-prompt
+   * auto-name or by a phantom's rename request (group-requests.ts). A phantom
+   * may rename a session only while its current name is the default or still
+   * equals this value: anything else is a title a human chose, and a human
+   * title is never overwritten. Comparing names, not a "who renamed" flag,
+   * keeps that true for a rename made on a build that does not know this field.
+   */
+  autoName?: string;
 }
 
 // ─── Group Delivery Info ────────────────────────────────────────────
