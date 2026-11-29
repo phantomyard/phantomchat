@@ -4,7 +4,8 @@ A phantom in a group can ask for three changes:
 
 - **add a phantom** to a group (to pull in help for research or a review);
 - **remove a phantom** from a group (including itself);
-- **rename the session** it is in, once it knows what the session is about.
+- **rename the session** it is in, once it knows what the session is about;
+  or, when the principal asks it to, rename the session or group it is in.
 
 The phantom never makes these changes itself. Membership and group info are
 admin-only on every device (#505), and that rule does not change. The phantom
@@ -28,6 +29,7 @@ The app checks every request on the admin's own device
 | Requester | It is not a current member, or it is not a **Phantom** contact of this account. |
 | Add / remove | The group is a session (a session has one phantom). The target is not a Phantom contact (a person, a provider, or a stranger). The target is the admin. |
 | Rename | The group is not a session. A person chose the current title. The new title is empty. |
+| Rename with `asked` | The new title is empty. (A group, or a session a person titled, is renamed.) |
 
 A target can be a hex pubkey, an npub, or the contact's name (case-insensitive,
 matched only against **Phantom** contacts; a name two contacts share matches
@@ -53,6 +55,22 @@ automatic. A person who renames the session while a request is in flight keeps
 their title, and the phantom is refused. The first-prompt auto-name uses the
 same guard (it applies only while the title is still `New session`).
 
+### Renames the principal asked for
+
+When the principal asks the phantom to rename the conversation, the phantom
+sends the rename with `"asked": true`. The app then renames a classic group too,
+and a session a person titled. It writes the title the way a rename typed in
+the UI is written, without `autoName` (`renameAsAsked`), so the new title is the
+principal's: a later automatic rename is refused. The store still checks, at
+write time, that the title is the one the policy saw. If someone renamed it while
+the request was in flight, their title stays and the phantom is refused.
+
+The app cannot see the conversation, so `asked` is the phantom's word. That is
+the same trust a team group already gives its members, and the blast radius is a
+title, which is visible to everyone in it and one tap to change back. Who may
+ask is unchanged: a current member who is a Phantom contact, in a group this
+account admins and has not archived.
+
 ## Wire
 
 Both directions use NIP-17 rumors addressed to the other party only (no self
@@ -66,7 +84,7 @@ Phantom to app (`content` is JSON):
 ```json
 {"type": "phantomchat-group-request", "t": "request", "requestId": "<[\\w-]{1,64}>",
  "groupId": "<hex>", "action": "add_member" | "remove_member" | "rename",
- "target": "<hex | npub | name>", "name": "<new session title>"}
+ "target": "<hex | npub | name>", "name": "<new title>", "asked": true}
 ```
 
 App to phantom:
