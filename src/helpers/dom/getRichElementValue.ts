@@ -390,7 +390,9 @@ export default function getRichElementValue(
   let wasNodeEmpty = true;
 
   // * prefill currentEntities for current element
-  if(node.getAttribute('contenteditable') === null) {
+  // * (only when collecting entities: a plain-value read passes none, and a
+  // * formatted child such as a pasted <b> would otherwise throw here)
+  if(entities && node.getAttribute('contenteditable') === null) {
     checkElementForEntity(node, '', entities, offset, line, currentEntities);
   }
 

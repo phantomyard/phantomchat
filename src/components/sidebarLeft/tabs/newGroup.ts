@@ -70,7 +70,8 @@ export default class AppNewGroupTab extends SliderSuperTab {
 
     this.groupNameInputField = new InputField({
       label: 'CreateGroup.NameHolder',
-      maxLength: 128
+      maxLength: 128,
+      plainPaste: true
     });
 
     this.groupLocationInputField = new InputField({
