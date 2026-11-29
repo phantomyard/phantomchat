@@ -55,6 +55,7 @@ TESTS=(
   # removed, so leaving it out of this list left the regression guarded by
   # nothing (#311).
   e2e-group-preview-typing.ts
+  e2e-group-name-paste-plain.ts
   # 2026-11-02: the "‹peer› is working" line on the SELECTED row rendered
   # white-on-white under the default boring-corporate theme, so opening a chat
   # made its row look empty. Pins the contrast on the active row in every theme.

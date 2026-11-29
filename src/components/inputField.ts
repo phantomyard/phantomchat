@@ -164,6 +164,7 @@ let init = () => {
     }
 
     const noLinebreaks = !!input.dataset.noLinebreaks;
+    const plainPaste = !!input.dataset.plainPaste;
     e.preventDefault();
     let text: string, entities: MessageEntity[];
 
@@ -182,7 +183,9 @@ let init = () => {
     }
 
     const peerId = (input.dataset.peerId || NULL_PEER_ID).toPeerId();
-    if(html.trim()) {
+    // * plain-paste fields (names, titles) take only the text/plain flavour:
+    // * bold, links, headings etc. from the clipboard never reach the field
+    if(!plainPaste && html.trim()) {
       // console.log(html.replace(/ (style|class|id)=".+?"/g, ''));
 
       html = html.replace(/<style([\s\S]*)<\/style>/, '');
@@ -395,6 +398,8 @@ export type InputFieldOptions = {
   onRawInput?: (value: string) => void,
   canHaveFormatting?: Array<MarkupTooltipTypes>
   canWrapCustomEmojis?: boolean;
+  /** Paste inserts the clipboard's plain text only, dropping its formatting. */
+  plainPaste?: boolean;
 };
 
 function createCustomEmojiRendererForInput(textColor?: string, animationGroup?: AnimationItemGroup) {
@@ -688,6 +693,7 @@ export default class InputField {
     }
 
     if(canWrapCustomEmojis) input.dataset.canWrapCustomEmojis = '1';
+    if(options.plainPaste && !plainText) input.dataset.plainPaste = '1';
 
     this.input = input;
     this.setEmpty(true);

@@ -120,7 +120,7 @@ export default class AppPhantomChatGroupEditTab extends SliderSuperTab {
       const inputWrapper = document.createElement('div');
       inputWrapper.classList.add('input-wrapper');
 
-      const nameInput = new InputField({label: 'PhantomChat.GroupEdit.Name' as LangPackKey, maxLength: 128});
+      const nameInput = new InputField({label: 'PhantomChat.GroupEdit.Name' as LangPackKey, maxLength: 128, plainPaste: true});
       nameInput.setOriginalValue(group.name);
 
       inputWrapper.append(nameInput.container);
