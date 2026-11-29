@@ -25,6 +25,47 @@ export type CrdtSyncEvent = {
   content: string;
 };
 
+/**
+ * Max plaintext bytes per published snapshot for a SHARDED domain.
+ * nip44 refuses a plaintext over 65535 bytes, so a map carrying one entry per
+ * conversation dies there at a few hundred conversations. 24 000 leaves
+ * headroom for the JSON envelope and matches the account-catalog shard budget.
+ */
+export const MAX_SNAPSHOT_PLAINTEXT_BYTES = 24000;
+/** Shard cap: a map needing more than this is a bug, not a busy account. */
+export const MAX_SHARDS = 64;
+
+function utf8Bytes(str: string): number {
+  return new TextEncoder().encode(str).length;
+}
+
+/**
+ * Pack map entries, in stable key order, into as few chunks as fit `budget()`.
+ * A single oversized entry gets its own chunk rather than being dropped: a read
+ * cursor is one conversation and losing it is worse than an event the transport
+ * refuses (which the publish path now reports instead of throwing silently).
+ */
+export function shardMap<T>(
+  items: SyncMap<T>,
+  budget: (chunk: SyncMap<T>) => number,
+  max = MAX_SNAPSHOT_PLAINTEXT_BYTES
+): Array<SyncMap<T>> {
+  const chunks: Array<SyncMap<T>> = [];
+  let chunk: SyncMap<T> = {};
+  for(const key of Object.keys(items).sort()) {
+    if(Object.keys(chunk).length) {
+      const candidate = {...chunk, [key]: items[key]};
+      if(budget(candidate) > max) {
+        chunks.push(chunk);
+        chunk = {};
+      }
+    }
+    chunk[key] = items[key];
+  }
+  if(Object.keys(chunk).length) chunks.push(chunk);
+  return chunks;
+}
+
 export type CrdtSyncDeps<T> = {
   /** Nostr d-tag identifying this domain, e.g. 'phantomchat.chat/contacts'. */
   dTag: string;
@@ -70,7 +111,32 @@ export type CrdtSyncDeps<T> = {
     queryLatestEvent: (
       filter: {kinds: number[], '#d': string[], limit: number}
     ) => Promise<{kind: number, created_at: number, content: string} | null>;
+    /**
+     * Every event of `kind` carrying tag `['t', tag]` from this user — the read
+     * side of a sharded domain. MUST throw when no relay answered: an empty
+     * array means "nothing published yet", which is a different fact.
+     */
+    queryTaggedEvents?: (
+      kind: number,
+      tag: string,
+      limit?: number
+    ) => Promise<Array<{content: string, created_at: number, tags: string[][]}>>;
   };
+
+  /**
+   * Publish as index-addressed shards when one snapshot would exceed the
+   * transport's per-event plaintext cap (nip44 refuses >65535 bytes). Without
+   * this, a map with one entry per conversation stops syncing entirely once the
+   * account is busy: the encrypt throws, the write never lands, and every
+   * publish after it fails the same way.
+   *
+   * ONLY enable this for a domain whose merge is monotonic-max and which has no
+   * tombstones (read-state). Shards are addressed by index, so a later, smaller
+   * map leaves higher-index shards on the relay; a max-wins merge treats those
+   * as older facts and they are harmless, whereas an LWW/tombstone domain would
+   * resurrect whatever a stale shard still asserts.
+   */
+  shard?: boolean;
 
   adapter: LocalAdapter<T>;
 
@@ -407,14 +473,37 @@ export class CrdtSync<T> {
 
   private async publishMap(items: SyncMap<T>): Promise<void> {
     const snapshot: Snapshot<T> = {version: this.deps.version, items};
-    const ciphertext = this.deps.encrypt(JSON.stringify(snapshot));
+    const plaintext = JSON.stringify(snapshot);
+    const createdAt = this.deps.nowSeconds();
 
-    await this.deps.chatAPI.publishEvent({
+    if(!this.deps.shard || utf8Bytes(plaintext) <= MAX_SNAPSHOT_PLAINTEXT_BYTES) {
+      await this.deps.chatAPI.publishEvent({
+        kind: this.kind,
+        created_at: createdAt,
+        tags: [['d', this.deps.dTag]],
+        content: this.deps.encrypt(plaintext)
+      });
+      return;
+    }
+
+    if(!this.deps.chatAPI.queryTaggedEvents) {
+      throw new Error(`${this.tag}: snapshot is ${utf8Bytes(plaintext)} bytes and the transport cannot shard`);
+    }
+
+    const chunks = shardMap(items, (chunk) => utf8Bytes(JSON.stringify({version: this.deps.version, items: chunk})));
+    if(chunks.length > MAX_SHARDS) {
+      throw new Error(`${this.tag}: map needs ${chunks.length} shards (max ${MAX_SHARDS})`);
+    }
+
+    // One replaceable address per shard, so concurrent writers on this device
+    // can never replace each other's only durable copy. See `shard` in the deps
+    // for why stale higher-index shards are safe in a max-wins domain.
+    await Promise.all(chunks.map((chunk, index) => this.deps.chatAPI.publishEvent({
       kind: this.kind,
-      created_at: this.deps.nowSeconds(),
-      tags: [['d', this.deps.dTag]],
-      content: ciphertext
-    });
+      created_at: createdAt,
+      tags: [['d', `${this.deps.dTag}/shard/${index}`], ['t', this.deps.dTag]],
+      content: this.deps.encrypt(JSON.stringify({version: this.deps.version, items: chunk}))
+    })));
   }
 
   /**
@@ -428,6 +517,34 @@ export class CrdtSync<T> {
    * and leave it untouched rather than clobber it with stale local data.
    */
   private async fetchRemote(): Promise<RemoteFetch<T>> {
+    if(this.deps.shard && this.deps.chatAPI.queryTaggedEvents) {
+      let shards;
+      try {
+        shards = await this.deps.chatAPI.queryTaggedEvents(this.kind, this.deps.dTag);
+      } catch(err) {
+        console.warn(this.tag, 'relay shard query failed', err);
+        return {status: 'unavailable'};
+      }
+
+      if(shards.length) {
+        const merge = this.deps.merge ?? mergeMaps;
+        let map: SyncMap<T> = {};
+        let version: number | undefined;
+        for(const shard of shards) {
+          const snap = this.decodeSnapshot(shard.content);
+          if(!snap) return {status: 'unavailable'};
+          map = Object.assign({}, map, merge(map, snap.map));
+          version = version === undefined ? snap.version : Math.max(version, snap.version);
+        }
+
+        return {status: 'ok', map, version: version as number};
+      }
+
+      // No shards on the relay yet: fall through to the legacy single-snapshot
+      // address, so a map published by an older build still reconciles (and
+      // seeds the first sharded write).
+    }
+
     let ev;
     try {
       ev = await this.deps.chatAPI.queryLatestEvent({
@@ -441,23 +558,35 @@ export class CrdtSync<T> {
     }
     if(!ev) return {status: 'absent'};
 
+    const snap = this.decodeSnapshot(ev.content);
+    if(!snap) return {status: 'unavailable'};
+
+    return {status: 'ok', map: snap.map, version: snap.version};
+  }
+
+  /**
+   * Decrypt + validate one published snapshot. `null` means unreadable: a
+   * present-but-unreadable snapshot may be newer than ours, so the caller must
+   * treat it as `unavailable` and never clobber it with stale local data.
+   */
+  private decodeSnapshot(content: string): {map: SyncMap<T>, version: number} | null {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(this.deps.decrypt(ev.content));
+      parsed = JSON.parse(this.deps.decrypt(content));
     } catch(err) {
       console.warn(this.tag, 'decrypt/parse failed', err);
-      return {status: 'unavailable'};
+      return null;
     }
 
-    if(!parsed || typeof parsed !== 'object') return {status: 'unavailable'};
+    if(!parsed || typeof parsed !== 'object') return null;
     const snap = parsed as Snapshot<T>;
     const accepted = this.deps.acceptedVersions ?? [this.deps.version];
     if(!accepted.includes(snap.version)) {
       console.warn(this.tag, 'unknown snapshot version', snap.version);
-      return {status: 'unavailable'};
+      return null;
     }
 
-    return {status: 'ok', map: sanitizeMap<T>(snap.items), version: snap.version};
+    return {map: sanitizeMap<T>(snap.items), version: snap.version};
   }
 }
 

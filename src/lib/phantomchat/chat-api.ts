@@ -701,6 +701,28 @@ export class ChatAPI {
     };
   }
 
+  /**
+   * Every event of `kind` carrying tag `['t', tag]` authored by this user — the
+   * read side of a sharded CRDT domain (see CrdtSync's `shard` dep).
+   *
+   * Throws when no relay answered: an empty array is an authoritative "nothing
+   * published yet", a missing answer is not, and conflating the two would let a
+   * cold socket republish stale local state over a newer remote snapshot.
+   */
+  async queryTaggedEvents(
+    kind: number,
+    tag: string,
+    limit = 500
+  ): Promise<Array<{content: string; created_at: number; tags: string[][]}>> {
+    if(!this.relayPool.isConnected()) await this.relayPool.initialize();
+    const {events, responded} = await this.relayPool.queryRawEventsWithMeta({
+      'kinds': [kind], 'authors': [this.ownId], '#t': [tag], 'limit': limit
+    });
+    if(!responded) throw new Error(`queryTaggedEvents: no relay answered (${tag})`);
+    if(events.length >= limit) throw new Error(`queryTaggedEvents: reached its safety limit (${tag})`);
+    return events.map((event) => ({content: event.content, created_at: event.created_at, tags: event.tags}));
+  }
+
   /** All per-device catalog shards. Separate addresses prevent concurrent writers
    * replacing each other's only durable copy before either can merge. */
   async queryCatalogEvents(): Promise<Array<{content: string; tags: string[][]}>> {
