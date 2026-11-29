@@ -15,7 +15,7 @@ import makeError from '@helpers/makeError';
 import {getGroupStore} from './group-store';
 import {groupIdToPeerId, isGroupPeer} from './group-types';
 import {schedulePublish} from './phantomchat-sync-triggers';
-import {wrapGroupMessage} from './nostr-crypto';
+import {createGiftWrap, createRumor, createSeal, wrapGroupMessage} from './nostr-crypto';
 import {broadcastGroupControl} from './group-control-messages';
 import {
   HISTORY_BACKFILL_MAX_MESSAGES,
@@ -361,6 +361,21 @@ export class GroupAPI {
     this.log = logger('GroupAPI');
   }
 
+  /** This account's own hex pubkey (the key every admin check compares to). */
+  get ownPubkeyHex(): string {
+    return this.ownPubkey;
+  }
+
+  /**
+   * One gift-wrapped rumor to ONE recipient, signed as this account, with no
+   * copy to my own devices. For request/answer side protocols (group-requests)
+   * that address a single party and must never be routed as group traffic.
+   */
+  async publishDirect(recipient: string, content: string, tags: string[][]): Promise<void> {
+    const rumor = createRumor(content, this.ownSk, tags);
+    await this.publishFn([createGiftWrap(createSeal(rumor, this.ownSk, recipient), recipient) as unknown as NTNostrEvent]);
+  }
+
   // ─── Group lifecycle ──────────────────────────────────────────
 
   /**
@@ -525,7 +540,12 @@ export class GroupAPI {
     if(group.kind !== 'session' || group.name !== DEFAULT_SESSION_GROUP_NAME) return;
     const nextName = sessionTitleFromPrompt(text);
     if(!nextName) return;
-    this.renameGroup(group.groupId, nextName)
+    // Re-checked inside the write: a person's rename (or another first prompt)
+    // that lands in between keeps its title.
+    this.updateGroupInfo(group.groupId, {name: nextName}, {
+      autoName: true,
+      onlyIf: (current) => current.name === DEFAULT_SESSION_GROUP_NAME
+    })
     .catch((err) => this.log.warn('[GroupAPI] session auto-name failed (non-critical):', err));
   }
 
@@ -1140,8 +1160,17 @@ export class GroupAPI {
    */
   async updateGroupInfo(
     groupId: string,
-    info: {name?: string; description?: string; avatar?: string}
-  ): Promise<void> {
+    info: {name?: string; description?: string; avatar?: string},
+    options: {
+      autoName?: boolean;
+      /** Checked on the CURRENT record inside the store's serialized write
+       *  (GroupStore.updateInfo). False = nothing is written or published and
+       *  this resolves false. An automatic rename passes "the title is still
+       *  the one I saw, and still automatic", so a person's rename that lands
+       *  first always wins. */
+      onlyIf?: (current: GroupRecord) => boolean;
+    } = {}
+  ): Promise<boolean> {
     const group = await this.store.get(groupId);
     if(!group) throw new Error(`Group not found: ${groupId}`);
     if(group.adminPubkey !== this.ownPubkey) throw new Error('Only admin can update group info');
@@ -1176,7 +1205,21 @@ export class GroupAPI {
     // Apply locally first so admin's UI updates immediately even before
     // the publish completes. Tags are sanitized to the known vocabulary, and
     // an explicit empty list clears them.
-    await this.store.updateInfo(groupId, info, infoTsSec);
+    // `autoName` records the name an AUTOMATIC rename gave (first prompt, a
+    // phantom's request), so a later phantom rename can tell it from a title a
+    // human chose (GroupRecord.autoName). A human rename leaves it untouched,
+    // which is exactly what makes the new name differ from it.
+    const written = await this.store.updateInfo(
+      groupId,
+      options.autoName && info.name !== undefined ? {...info, autoName: info.name} : info,
+      infoTsSec,
+      options.onlyIf
+    );
+    // Strictly false: a store stub that resolves nothing still counts as written.
+    if(written === false) {
+      this.log('[GroupAPI] info update skipped (precondition no longer holds):', groupId);
+      return false;
+    }
 
     // Advance the local watermarks to the event we just published, one per
     // sub-field actually named here.
@@ -1214,6 +1257,7 @@ export class GroupAPI {
 
     this.log('[GroupAPI] info updated:', groupId, info);
     schedulePublish('groups');
+    return true;
   }
 
   /**
@@ -1221,7 +1265,7 @@ export class GroupAPI {
    * to appChatsManager.editTitle's intent.
    */
   async renameGroup(groupId: string, newName: string): Promise<void> {
-    return this.updateGroupInfo(groupId, {name: newName});
+    await this.updateGroupInfo(groupId, {name: newName});
   }
 
   /**
