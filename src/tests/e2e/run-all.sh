@@ -59,6 +59,7 @@ TESTS=(
   # white-on-white under the default boring-corporate theme, so opening a chat
   # made its row look empty. Pins the contrast on the active row in every theme.
   e2e-chatlist-typing-contrast.ts
+  e2e-graphite-out-bubble.ts
   # Forward: the real right-click → picker → composer → Send path. #450 added
   # e2e-forward-messages.ts but never listed it, so Forward broke again
   # unguarded. The stalled-dialog case pins the picker opening past a dialog
