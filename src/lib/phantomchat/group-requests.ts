@@ -13,8 +13,10 @@
  * The rules (all checked here, on the admin's own device):
  *   - the requester is a current member of the group and a Phantom contact;
  *   - this device's account is the group's admin, and the group is not archived;
- *   - add / remove: classic groups only (a session has one phantom), and the
- *     target is a Phantom contact of this account — never a human, never me;
+ *   - add / remove: in a group OR a session (a phantom may pull a teammate
+ *     into the chat it is working in, exactly as the principal can from the
+ *     session's own edit pane), and the target is a Phantom contact of this
+ *     account — never a human, never me;
  *   - rename: sessions only, and only while the title is still automatic
  *     (the default, or the name an automatic rename last gave it). A title a
  *     human chose is never overwritten by a phantom's own rename;
@@ -156,7 +158,6 @@ export function planGroupRequest(f: GroupRequestFacts): GroupRequestPlan {
     return asked ? {op: 'rename', name, asked: true} : {op: 'rename', name};
   }
 
-  if(isSession) return refuse('a session has one phantom; members can only be changed in a group');
   if(!f.target) return {op: 'refuse', status: 'error', message: 'no member named'};
   if('error' in f.target) return {op: 'refuse', status: 'error', message: f.target.error};
   const {pubkey, kind} = f.target;
