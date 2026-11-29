@@ -17,7 +17,12 @@
  *     target is a Phantom contact of this account — never a human, never me;
  *   - rename: sessions only, and only while the title is still automatic
  *     (the default, or the name an automatic rename last gave it). A title a
- *     human chose is never overwritten.
+ *     human chose is never overwritten by a phantom's own rename;
+ *   - rename with `asked` (the principal asked the phantom for it in that
+ *     conversation): a session or a classic group, whoever chose the title.
+ *     It is written as the principal's own title (no `autoName`), so later
+ *     automatic renames refuse. A person's rename that lands while the
+ *     request is in flight still wins.
  *
  * Every request is answered, so the phantom knows what happened. A request
  * older than REQUEST_MAX_AGE_SECONDS is a relay replay and is ignored without
@@ -41,6 +46,8 @@ export interface GroupRequest {
   target?: string;
   /** rename: the new title. */
   name?: string;
+  /** rename: the principal asked for this rename (see the rules above). */
+  asked?: true;
 }
 
 export type GroupRequestStatus = 'ok' | 'refused' | 'error';
@@ -81,7 +88,8 @@ export function parseGroupRequest(content: string): GroupRequest | undefined {
     groupId: p.groupId,
     action: p.action,
     ...(typeof p.target === 'string' ? {target: p.target.slice(0, 256)} : {}),
-    ...(typeof p.name === 'string' ? {name: p.name.slice(0, 1024)} : {})
+    ...(typeof p.name === 'string' ? {name: p.name.slice(0, 1024)} : {}),
+    ...(p.action === 'rename' && p.asked === true ? {asked: true as const} : {})
   };
 }
 
@@ -103,7 +111,7 @@ export function sessionTitleIsAutomatic(group: Pick<GroupRecord, 'name' | 'autoN
 export type GroupRequestPlan =
   | {op: 'add'; target: string}
   | {op: 'remove'; target: string}
-  | {op: 'rename'; name: string}
+  | {op: 'rename'; name: string; asked?: true}
   | {op: 'none'; message: string; target?: string; name?: string}
   | {op: 'refuse'; status: Exclude<GroupRequestStatus, 'ok'>; message: string};
 
@@ -122,6 +130,10 @@ export interface GroupRequestFacts {
  *  chose it, or it was named before automatic names were recorded. */
 export const TITLE_LOCKED = 'this session\'s title was not set automatically (a person chose it, or it predates automatic naming), so it is kept';
 
+/** Refusal for an asked rename that lost a race: the title changed while the
+ *  request was in flight, and the newer title stands. */
+export const TITLE_CHANGED = 'the title changed while this request was in flight, so the newer title is kept';
+
 const refuse = (message: string): GroupRequestPlan => ({op: 'refuse', status: 'refused', message});
 
 /** The whole policy, as a pure function of what this device knows. */
@@ -135,12 +147,13 @@ export function planGroupRequest(f: GroupRequestFacts): GroupRequestPlan {
   const isSession = group.kind === 'session';
 
   if(request.action === 'rename') {
-    if(!isSession) return refuse('only a session can be renamed by a phantom; group names are the principal\'s');
+    const asked = request.asked === true;
+    if(!isSession && !asked) return refuse('only a session can be renamed by a phantom on its own; a group is renamed only when the principal asks');
     const name = cleanSessionTitle(request.name);
     if(!name) return {op: 'refuse', status: 'error', message: 'the new title is empty'};
-    if(!sessionTitleIsAutomatic(group)) return refuse(TITLE_LOCKED);
-    if(name === group.name) return {op: 'none', message: 'the session already has this title', name};
-    return {op: 'rename', name};
+    if(!asked && !sessionTitleIsAutomatic(group)) return refuse(TITLE_LOCKED);
+    if(name === group.name) return {op: 'none', message: `the ${isSession ? 'session' : 'group'} already has this title`, name};
+    return asked ? {op: 'rename', name, asked: true} : {op: 'rename', name};
   }
 
   if(isSession) return refuse('a session has one phantom; members can only be changed in a group');
@@ -241,6 +254,10 @@ export interface GroupRequestDeps {
    *  write, not before it). Resolves false when a person's title got there
    *  first: nothing was written. */
   renameSession(groupId: string, name: string, expectedName: string): Promise<boolean>;
+  /** The principal asked: rename a session or group ONLY if its title is still
+   *  `expectedName` when the write happens, as the principal's own title.
+   *  Resolves false when someone renamed it meanwhile. */
+  renameAsked(groupId: string, name: string, expectedName: string): Promise<boolean>;
   reply(recipient: string, result: GroupRequestResult): Promise<void>;
   now?: () => number;
   log?: {warn(...args: any[]): void};
@@ -311,7 +328,11 @@ export async function handleGroupRequest(
   try {
     if(plan.op === 'add') await deps.addMember(request.groupId, plan.target);
     else if(plan.op === 'remove') await deps.removeMember(request.groupId, plan.target);
-    else if(!(await deps.renameSession(request.groupId, plan.name, group!.name))) {
+    else if(plan.asked) {
+      if(!(await deps.renameAsked(request.groupId, plan.name, group!.name))) {
+        return answer({status: 'refused', message: TITLE_CHANGED});
+      }
+    } else if(!(await deps.renameSession(request.groupId, plan.name, group!.name))) {
       // The title changed between the policy check and the write (a person
       // renamed the session meanwhile): theirs stands.
       return answer({status: 'refused', message: TITLE_LOCKED});
@@ -348,6 +369,21 @@ export function renameSessionIfAutomatic(
   });
 }
 
+/**
+ * A rename the principal asked for. Written WITHOUT `autoName`, exactly like a
+ * rename the principal typed, so the title is theirs from now on. The store
+ * still re-checks inside its write that the title is the one the policy saw,
+ * so a rename someone made meanwhile is not overwritten.
+ */
+export function renameAsAsked(
+  api: {updateGroupInfo(groupId: string, info: {name: string}, options: {autoName?: boolean; onlyIf?: (g: GroupRecord) => boolean}): Promise<boolean>},
+  groupId: string,
+  name: string,
+  expectedName: string
+): Promise<boolean> {
+  return api.updateGroupInfo(groupId, {name}, {onlyIf: (current) => current.name === expectedName});
+}
+
 /** Production wiring: the app's own stores, GroupAPI and relay pool. */
 export async function handleGroupRequestRumor(msg: {from: string; content: string; timestamp: number}): Promise<void> {
   const {getGroupAPI} = await import('./group-api');
@@ -373,6 +409,7 @@ export async function handleGroupRequestRumor(msg: {from: string; content: strin
     addMember: (groupId, pubkey) => api.addMember(groupId, pubkey),
     removeMember: (groupId, pubkey) => api.removeMember(groupId, pubkey),
     renameSession: (groupId, name, expectedName) => renameSessionIfAutomatic(api, groupId, name, expectedName),
+    renameAsked: (groupId, name, expectedName) => renameAsAsked(api, groupId, name, expectedName),
     reply: (recipient, result) => api.publishDirect(recipient, groupRequestContent(result), groupRequestTags(recipient)),
     log: console
   });

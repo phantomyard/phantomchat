@@ -8,10 +8,13 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {
   cleanSessionTitle,
   handleGroupRequest,
+  parseGroupRequest,
   planGroupRequest,
   resolveTargetRef,
+  renameAsAsked,
   REQUEST_MAX_AGE_SECONDS,
   sessionTitleIsAutomatic,
+  TITLE_CHANGED,
   type GroupRequestDeps,
   type GroupRequestFacts
 } from '@lib/phantomchat/group-requests';
@@ -123,6 +126,27 @@ describe('planGroupRequest — session titles', () => {
 
   it('refuses renaming a classic group', () => {
     expect(planGroupRequest({...rename('X', {}), group: group()}).op).toBe('refuse');
+    // ...even one whose title looks automatic: only an asked rename touches a group.
+    expect(planGroupRequest({...rename('X', {}), group: group({name: DEFAULT_SESSION_GROUP_NAME, autoName: DEFAULT_SESSION_GROUP_NAME})}).op).toBe('refuse');
+  });
+
+  it('a rename the principal asked for overrides the title lock, in a session or a group', () => {
+    const asked = (name: string, g: Partial<GroupRecord>, base = rename(name, {})) =>
+      ({...base, request: {...base.request, asked: true as const}, group: group({...base.group!, ...g})});
+    expect(planGroupRequest(asked('Q4 VAT', {name: 'My title', autoName: 'can you look'}))).toEqual({op: 'rename', name: 'Q4 VAT', asked: true});
+    expect(planGroupRequest(asked('Q4 VAT', {name: 'whatever'}))).toEqual({op: 'rename', name: 'Q4 VAT', asked: true});
+    expect(planGroupRequest(asked('Q4 VAT', {kind: undefined, name: 'Website', members: [ME, ROBBIE, KAI]}))).toEqual({op: 'rename', name: 'Q4 VAT', asked: true});
+    expect(planGroupRequest(asked('Q4 VAT', {name: 'Q4 VAT'}))).toMatchObject({op: 'none'});
+    expect(planGroupRequest(asked(' \n ', {}))).toMatchObject({op: 'refuse', status: 'error'});
+    // asked never loosens WHO may ask.
+    expect(planGroupRequest({...asked('Q4 VAT', {}), senderKind: 'human'}).op).toBe('refuse');
+    expect(planGroupRequest(asked('Q4 VAT', {archivedAt: 1})).op).toBe('refuse');
+  });
+
+  it('asked rides only on a rename', () => {
+    expect(parseGroupRequest(JSON.stringify({t: 'request', requestId: 'r', groupId: GID, action: 'rename', name: 'x', asked: true}))?.asked).toBe(true);
+    expect(parseGroupRequest(JSON.stringify({t: 'request', requestId: 'r', groupId: GID, action: 'rename', name: 'x', asked: 'yes'}))?.asked).toBeUndefined();
+    expect(parseGroupRequest(JSON.stringify({t: 'request', requestId: 'r', groupId: GID, action: 'add_member', target: 'Kai', asked: true}))?.asked).toBeUndefined();
   });
 
   it('refuses an empty title', () => {
@@ -198,6 +222,11 @@ describe('handleGroupRequest', () => {
         g = {...g, name, autoName: name};
         return true;
       }),
+      renameAsked: vi.fn(async(_id, name, expectedName) => {
+        if(g.name !== expectedName) return false;
+        g = {...g, name};
+        return true;
+      }),
       reply: async(to, result) => {
         replies.push({to, result});
       }
@@ -252,6 +281,38 @@ describe('handleGroupRequest', () => {
     g = {...g, name: 'Mine'};
     const again = await handleGroupRequest(req({requestId: 'a8', action: 'rename', name: 'Other'}), deps);
     expect(again?.status).toBe('refused');
+  });
+
+  it('an asked rename renames a group or a person-titled session, as the principal\'s title', async() => {
+    g = group({kind: 'session', name: 'My title', autoName: 'can you look', members: [ME, ROBBIE]});
+    const r = await handleGroupRequest(req({requestId: 'b1', action: 'rename', name: 'Q4 VAT', asked: true}), deps);
+    expect(deps.renameAsked).toHaveBeenCalledWith(GID, 'Q4 VAT', 'My title');
+    expect(deps.renameSession).not.toHaveBeenCalled();
+    expect(r).toMatchObject({status: 'ok', name: 'Q4 VAT'});
+    // Now the principal's title: a later automatic rename is refused.
+    expect(sessionTitleIsAutomatic(g)).toBe(false);
+    expect((await handleGroupRequest(req({requestId: 'b2', action: 'rename', name: 'Other'}), deps))?.status).toBe('refused');
+    // A classic group, too.
+    g = group();
+    expect(await handleGroupRequest(req({requestId: 'b3', action: 'rename', name: 'Website v2', asked: true}), deps)).toMatchObject({status: 'ok', name: 'Website v2'});
+  });
+
+  it('an asked rename that loses a race keeps the newer title', async() => {
+    g = group();
+    deps.renameAsked = vi.fn(async() => false);
+    const r = await handleGroupRequest(req({requestId: 'b4', action: 'rename', name: 'Website v2', asked: true}), deps);
+    expect(r).toMatchObject({status: 'refused', message: TITLE_CHANGED});
+  });
+
+  it('writes an asked rename without autoName, guarded on the title the policy saw', async() => {
+    const calls: any[] = [];
+    const api = {updateGroupInfo: async(...a: any[]) => (calls.push(a), true)};
+    expect(await renameAsAsked(api, GID, 'Q4 VAT', 'My title')).toBe(true);
+    const [, info, options] = calls[0];
+    expect(info).toEqual({name: 'Q4 VAT'});
+    expect(options.autoName).toBeUndefined();
+    expect(options.onlyIf({name: 'My title'})).toBe(true);
+    expect(options.onlyIf({name: 'Someone else\'s'})).toBe(false);
   });
 
   it('reports a failed change as an error', async() => {
