@@ -60,3 +60,16 @@ $gr: 'html[data-ui-theme="boring-corporate"][data-ui-variant="graphite"]';
     }
   }
 }
+
+// Sent bubbles take the selected chat-list row's colour in each mode.
+#{$gr},
+#{$gr} .chat {
+  --message-out-background-color: var(--gr-row-selected) !important;
+  --message-out-background-color-rgb: 230, 236, 250 !important;
+}
+
+#{$gr}.night,
+#{$gr}.night .chat {
+  --message-out-background-color: var(--gr-row-selected) !important;
+  --message-out-background-color-rgb: 29, 39, 66 !important;
+}
