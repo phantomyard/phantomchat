@@ -799,8 +799,8 @@
     },
     "src/components/sidebarLeft/tabs/phantomchatNewGroup.ts": {
       "stable": "62ea3758ea01f6b53fc85654e52b73bb51e783e58cc1b5e73ee444999ad423f6",
-      "preview": "89ddf7b693a443ba5ad89211d86378169d3fb969a78b0a420c99d2d4ee900327",
-      "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys."
+      "preview": "0aa3b5e1c1778824d59a0405efc1d8ffb1a7a09f3618b2c2ca471cdbc617ffe2",
+      "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys. New Group name field passes plainPaste (pasted formatting lands as plain text). UI only; no stored-format, localStorage or wire change."
     },
     "src/lib/phantomchat/peer-profile-cache.ts": {
       "stable": "ef00917580799583ab81bc947d431b07b982c27b0b0d4896409065af07617064",
