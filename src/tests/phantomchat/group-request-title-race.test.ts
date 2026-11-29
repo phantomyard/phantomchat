@@ -132,3 +132,61 @@ describe('a phantom rename never overwrites a title a person just chose', () => 
     expect(record.autoName).toBe('Phantom title');
   });
 });
+
+// Kai's #509 round-2 finding: the per-group write chain lives in ONE JS
+// context, but the database is shared by every tab. Another tab's person rename
+// that commits between this tab's read and write must still win. The other tab
+// is modelled as a second, already-open IndexedDB connection that commits a
+// rename the moment this tab's read of the record succeeds.
+describe('a person rename in another tab is never overwritten', () => {
+  it('a rename committed by another tab during the read keeps its title', async() => {
+    const otherTab = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('phantomchat-groups');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const otherTabRename = () => {
+      const tx = otherTab.transaction('groups', 'readwrite');
+      const store = tx.objectStore('groups');
+      const get = store.get(GROUP_ID);
+      get.onsuccess = () => store.put({...get.result, name: 'Human title', updatedAt: Date.now()});
+    };
+    // Arm only once updateInfo starts, so the other tab lands between the
+    // store's OWN read and its write (not before GroupAPI's earlier lookup).
+    const store = getGroupStore();
+    const origUpdateInfo = store.updateInfo;
+    let armed = false;
+    store.updateInfo = function(...args: any[]) {
+      armed = true;
+      return origUpdateInfo.apply(this, args);
+    };
+    const origGet = IDBObjectStore.prototype.get;
+    let fired = false;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function(this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+      const req = origGet.call(this, key);
+      if(armed && !fired && this.transaction.db !== otherTab && key === GROUP_ID) {
+        fired = true;
+        req.addEventListener('success', otherTabRename);
+      }
+      return req;
+    });
+    try {
+      await renameSessionIfAutomatic(api, GROUP_ID, 'Phantom title', 'New session');
+    } finally {
+      spy.mockRestore();
+      store.updateInfo = origUpdateInfo;
+    }
+    // Let the other tab's queued transaction finish.
+    await new Promise<void>((resolve) => {
+      const tx = otherTab.transaction('groups', 'readonly');
+      tx.oncomplete = () => resolve();
+      tx.objectStore('groups').get(GROUP_ID);
+    });
+    otherTab.close();
+    expect(fired).toBe(true);
+    const record = await getGroupStore().get(GROUP_ID);
+    expect(record.name).toBe('Human title');
+    expect(record.name).not.toBe(record.autoName);
+  });
+});
+

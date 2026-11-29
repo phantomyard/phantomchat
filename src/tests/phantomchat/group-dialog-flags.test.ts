@@ -156,25 +156,21 @@ describe('isDialogPinned answers a group from the record flag', () => {
 });
 
 describe('GroupRecord flag persistence contract', () => {
-  // `updateInfo` mirrors archivedAt's absent-vs-cleared rule. Exercised through
-  // a minimal store double so the rule is pinned without IndexedDB.
+  // `updateInfo` mirrors archivedAt's absent-vs-cleared rule. Pinned on the
+  // synchronous field mapper it applies inside its transaction, so the rule is
+  // checked without IndexedDB.
   it('maps null to an explicit 0 and keeps absent fields untouched', async () => {
-    const {GroupStore} = await import('@lib/phantomchat/group-store');
-    const store: any = Object.create(GroupStore.prototype);
-
-    let saved: any;
+    const {applyInfoFields} = await import('@lib/phantomchat/group-store');
     const record: any = {groupId: 'g1', name: 'G', members: [], adminPubkey: 'a', pinnedAt: 5, unreadMarkAt: 6};
-    store.get = async() => ({...record});
-    store.save = async(rec: any) => {
-      saved = rec;
-    };
 
-    await store.updateInfo('g1', {pinnedAt: null, name: 'Renamed'});
+    let saved: any = {...record};
+    applyInfoFields(saved, {pinnedAt: null, name: 'Renamed'}, Math.floor(Date.now() / 1000));
     expect(saved.pinnedAt).toBe(0);
     // Renaming must not clear a mark the user set.
     expect(saved.unreadMarkAt).toBe(6);
 
-    await store.updateInfo('g1', {unreadMarkAt: 7});
+    saved = {...record};
+    applyInfoFields(saved, {unreadMarkAt: 7}, Math.floor(Date.now() / 1000));
     expect(saved.unreadMarkAt).toBe(7);
     expect(saved.pinnedAt).toBe(5);
   });

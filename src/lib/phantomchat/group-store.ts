@@ -228,41 +228,64 @@ export class GroupStore {
     infoTsSec: number,
     precondition?: (current: GroupRecord) => boolean
   ): Promise<boolean> {
-    const existing = await this.get(groupId);
-    if(!existing) throw new Error(`Group not found: ${groupId}`);
-    if(precondition && !precondition(existing)) return false;
-    for(const field of ['name', 'description', 'avatar'] as const) {
-      if(updates[field] === undefined) continue;
-      existing.infoUpdatedAt = {...existing.infoUpdatedAt, [field]: Math.min(infoTsSec, Math.floor(Date.now() / 1000))};
-    }
-    if(updates.name !== undefined) existing.name = updates.name;
-    if(updates.description !== undefined) existing.description = updates.description;
-    if(updates.avatar !== undefined) existing.avatar = updates.avatar;
-    if(updates.autoName !== undefined) existing.autoName = updates.autoName;
+    // ONE readwrite transaction for read, precondition and write. The database
+    // is shared by every tab of this origin (singleInstance.ts allows several),
+    // and the per-group chain above only orders writers inside this JS
+    // context: a get() and a later save() in separate transactions let another
+    // tab commit in between, so a phantom's rename could pass "the title is
+    // still automatic" against a stale read and overwrite a title a person
+    // chose in another tab. IndexedDB serializes overlapping readwrite
+    // transactions on a store, so a check made inside this one holds for its
+    // write. Nothing in here may await: the transaction commits as soon as it
+    // has no pending request.
+    const db = await getDB();
+    const written = await new Promise<GroupRecord | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      let result: GroupRecord | null = null;
+      let failure: unknown;
+      tx.onabort = tx.onerror = () => reject(failure ?? tx.error);
+      tx.oncomplete = () => resolve(result);
+      const request = store.get(groupId);
+      request.onsuccess = () => {
+        const existing = request.result as GroupRecord | undefined;
+        if(!existing) {
+          failure = new Error(`Group not found: ${groupId}`);
+          tx.abort();
+          return;
+        }
+        if(precondition && !precondition(existing)) return; // commits with no write
+        applyInfoFields(existing, updates, infoTsSec);
+        store.put(existing);
+        result = existing;
+      };
+    });
+    if(!written) return false;
+
+    // The catalog revision is minted by an async writer, so it cannot run
+    // inside the transaction. Attach it afterwards, and only while the archive
+    // stamp it describes is still the stored one (a newer gesture wins).
     if(updates.archivedAt !== undefined) {
-      // `null` = unarchive, stored as an explicit 0 rather than deleted. An
-      // ABSENT field is what an older client republishes, and the groups CRDT
-      // has to tell "cleared" from "does not know about archive" -- otherwise a
-      // rename from an old build resurrects the stamp, or an unarchive can
-      // never propagate. Truthiness checks (`if(group.archivedAt)`) still read
-      // 0 as unarchived.
-      existing.archivedAt = updates.archivedAt === null ? 0 : updates.archivedAt;
-      existing.archiveUpdatedAt = Math.max(Date.now(), (existing.archiveUpdatedAt ?? 0) + 1);
-      const revision = await recordCatalogArchive(groupId, existing.archivedAt, existing.archiveUpdatedAt, existing.catalogArchiveRevision);
-      if(revision) existing.catalogArchiveRevision = revision;
+      const revision = await recordCatalogArchive(groupId, written.archivedAt!, written.archiveUpdatedAt!, written.catalogArchiveRevision);
+      if(revision) await this.attachArchiveRevision(groupId, written.archiveUpdatedAt!, revision);
     }
-    // Same absent-vs-cleared contract as archivedAt, for the same reason: these
-    // are user-set dialog flags carried over the groups CRDT, and a republish
-    // from a build that does not know the field must not clear it.
-    if(updates.pinnedAt !== undefined) {
-      existing.pinnedAt = updates.pinnedAt === null ? 0 : updates.pinnedAt;
-    }
-    if(updates.unreadMarkAt !== undefined) {
-      existing.unreadMarkAt = updates.unreadMarkAt === null ? 0 : updates.unreadMarkAt;
-    }
-    existing.updatedAt = Date.now();
-    await this.save(existing);
     return true;
+  }
+
+  private async attachArchiveRevision(groupId: string, archiveUpdatedAt: number, revision: NonNullable<GroupRecord['catalogArchiveRevision']>): Promise<void> {
+    const db = await getDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      tx.onabort = tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+      const request = store.get(groupId);
+      request.onsuccess = () => {
+        const current = request.result as GroupRecord | undefined;
+        if(!current || current.archiveUpdatedAt !== archiveUpdatedAt) return;
+        store.put({...current, catalogArchiveRevision: revision});
+      };
+    });
   }
 
   /**
@@ -390,4 +413,41 @@ export function getGroupStore(): GroupStore {
     _instance = new GroupStore();
   }
   return _instance;
+}
+
+/** The synchronous part of updateInfo: mutate `existing` in place. Runs inside
+ * the readwrite transaction, so it must not await. */
+export function applyInfoFields(
+  existing: GroupRecord,
+  updates: Parameters<GroupStore['updateInfo']>[1],
+  infoTsSec: number
+): void {
+  for(const field of ['name', 'description', 'avatar'] as const) {
+    if(updates[field] === undefined) continue;
+    existing.infoUpdatedAt = {...existing.infoUpdatedAt, [field]: Math.min(infoTsSec, Math.floor(Date.now() / 1000))};
+  }
+  if(updates.name !== undefined) existing.name = updates.name;
+  if(updates.description !== undefined) existing.description = updates.description;
+  if(updates.avatar !== undefined) existing.avatar = updates.avatar;
+  if(updates.autoName !== undefined) existing.autoName = updates.autoName;
+  if(updates.archivedAt !== undefined) {
+    // `null` = unarchive, stored as an explicit 0 rather than deleted. An
+    // ABSENT field is what an older client republishes, and the groups CRDT
+    // has to tell "cleared" from "does not know about archive" -- otherwise a
+    // rename from an old build resurrects the stamp, or an unarchive can
+    // never propagate. Truthiness checks (`if(group.archivedAt)`) still read
+    // 0 as unarchived.
+    existing.archivedAt = updates.archivedAt === null ? 0 : updates.archivedAt;
+    existing.archiveUpdatedAt = Math.max(Date.now(), (existing.archiveUpdatedAt ?? 0) + 1);
+  }
+  // Same absent-vs-cleared contract as archivedAt, for the same reason: these
+  // are user-set dialog flags carried over the groups CRDT, and a republish
+  // from a build that does not know the field must not clear it.
+  if(updates.pinnedAt !== undefined) {
+    existing.pinnedAt = updates.pinnedAt === null ? 0 : updates.pinnedAt;
+  }
+  if(updates.unreadMarkAt !== undefined) {
+    existing.unreadMarkAt = updates.unreadMarkAt === null ? 0 : updates.unreadMarkAt;
+  }
+  existing.updatedAt = Date.now();
 }
