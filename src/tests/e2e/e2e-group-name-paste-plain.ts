@@ -10,7 +10,9 @@
 import assert from 'node:assert/strict';
 import {bootHarness} from '../fuzz/harness';
 
-const GROUP_EDITOR = '.phantomchat-group-edit-container';
+const GROUP_EDITOR = '#column-right .phantomchat-group-edit-container';
+// The New Group tab PhantomChat opens (openNewGroupFlow -> AppPhantomChatNewGroupTab).
+const NEW_GROUP = '#column-left .new-group-container';
 
 async function waitFor(condition, timeout = 20000) {
   const started = Date.now();
@@ -49,14 +51,14 @@ async function openEditor(page, peerId: number) {
     el.dispatchEvent(new MouseEvent('mousedown', {button: 0, bubbles: true, cancelable: true}));
   });
   assert.equal(await waitFor(() => page.evaluate((sel) =>
-    !!document.querySelector('#column-right ' + sel + ' .input-field-input'), GROUP_EDITOR)), true, 'group editor opens');
+    !!document.querySelector(sel + ' .input-field-input'), GROUP_EDITOR)), true, 'group editor opens');
 }
 
 /** Select the whole name and paste `html` (+ its plain-text flavour) over it
  * through a real ClipboardEvent, the way a Ctrl+V of copied rich text arrives. */
-async function pasteOverName(page, html: string, text: string) {
+async function pasteOverName(page, html: string, text: string, root = GROUP_EDITOR) {
   await page.evaluate(([h, t, sel]) => {
-    const input = document.querySelector('#column-right ' + sel + ' .input-field-input') as HTMLElement;
+    const input = document.querySelector(sel + ' .input-field-input') as HTMLElement;
     input.focus();
     const range = document.createRange();
     range.selectNodeContents(input);
@@ -67,22 +69,22 @@ async function pasteOverName(page, html: string, text: string) {
     data.setData('text/html', h);
     data.setData('text/plain', t);
     input.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
-  }, [html, text, GROUP_EDITOR]);
+  }, [html, text, root]);
   await page.waitForTimeout(300);
 }
 
-const fieldState = (page) => page.evaluate((sel) => {
-  const input = document.querySelector('#column-right ' + sel + ' .input-field-input') as HTMLElement;
+const fieldState = (page, root = GROUP_EDITOR) => page.evaluate((sel) => {
+  const input = document.querySelector(sel + ' .input-field-input') as HTMLElement;
   return {
     text: input.textContent,
     formatted: !!input.querySelector('*:not(br)'),
     html: input.innerHTML
   };
-}, GROUP_EDITOR);
+}, root);
 
 async function save(page) {
   await page.evaluate((sel) => {
-    const btn = document.querySelector('#column-right ' + sel + ' ~ .btn-corner, #column-right .btn-corner.is-visible') as HTMLElement;
+    const btn = document.querySelector(sel + ' ~ .btn-corner, #column-right .btn-corner.is-visible') as HTMLElement;
     btn.click();
   }, GROUP_EDITOR);
 }
@@ -136,7 +138,7 @@ async function main() {
     await openChat(A.page, peerId);
     await openEditor(A.page, peerId);
     await A.page.evaluate((sel) => {
-      const input = document.querySelector('#column-right ' + sel + ' .input-field-input') as HTMLElement;
+      const input = document.querySelector(sel + ' .input-field-input') as HTMLElement;
       input.innerHTML = '<b>Dropped</b> <i>Name</i>';
       input.dispatchEvent(new Event('input', {bubbles: true}));
     }, GROUP_EDITOR);
@@ -144,6 +146,24 @@ async function main() {
     assert.equal(await waitFor(async() => (await storedName(A.page, groupId)) === 'Dropped Name', 8000), true,
       `formatted (non-paste) content saves as plain text (stored: ${JSON.stringify(await storedName(A.page, groupId))})`);
     console.log('PASS: formatted content that bypassed paste still saves as plain "Dropped Name"');
+
+    // The New Group name field PhantomChat actually opens (the "+" button and
+    // the "Create a new" menu both go through openNewGroupFlow, whose takeOut
+    // opens AppPhantomChatNewGroupTab, not the Telegram-style newGroup tab).
+    await A.page.evaluate(async() => {
+      const {default: Tab} = await import('/src/components/sidebarLeft/tabs/phantomchatNewGroup.ts');
+      window.appSidebarLeft.createTab(Tab).open({peerIds: []});
+    });
+    assert.equal(await waitFor(() => A.page.evaluate((sel) =>
+      !!document.querySelector(sel + ' .input-field-input'), NEW_GROUP)), true, 'New Group tab opens');
+    for(const c of CASES) {
+      await pasteOverName(A.page, c.html, c.text, NEW_GROUP);
+      const field = await fieldState(A.page, NEW_GROUP);
+      console.log(`[New Group: ${c.label}] field after paste:`, JSON.stringify(field));
+      assert.equal(field.formatted, false, `New Group ${c.label}: pasted name carries no formatting markup (${field.html})`);
+      assert.equal(field.text, c.expect, `New Group ${c.label}: field holds the plain text`);
+      console.log(`PASS: New Group ${c.label} paste lands as plain "${c.expect}"`);
+    }
   } finally {
     await teardown();
   }
