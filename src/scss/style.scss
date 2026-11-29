@@ -98,6 +98,12 @@
   // --messages-service-text-size: calc(var(--messages-text-size) - 2px);
   --messages-service-text-size: calc(var(--messages-text-size) - 1px);
   --messages-custom-emoji-size: calc(var(--messages-text-size) + 4px);
+  // Chat list + top-bar type follows the Message Text Size slider (12-20px):
+  // title = text size - 1px, preview/subtitle = text size - 2px. Clamped so the
+  // fixed-height rows (56px virtual-list itemSize, 46px top-bar info box) never
+  // overflow at the top of the slider nor become unreadable at the bottom.
+  --chatlist-title-text-size: clamp(12px, calc(var(--messages-text-size) - 1px), 18px);
+  --chatlist-subtitle-text-size: clamp(12px, calc(var(--messages-text-size) - 2px), 16px);
   --bubble-transition-in: transform var(--transition-standard-in), opacity var(--transition-standard-in);
   --bubble-transition-out: transform var(--transition-standard-out), opacity var(--transition-standard-out);
   --line-height-24: 30px;

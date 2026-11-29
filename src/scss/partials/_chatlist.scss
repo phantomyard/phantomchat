@@ -849,8 +849,8 @@ ul.chatlist {
 
 // Owner batch 4 (2026-10-30): compact chat list. The row height is owned by the
 // virtual list (itemSize in autonomousDialogList/dialogs.ts) so the two numbers
-// must match or rows overlap. Type: title 16px (inherited), subtitle 14px,
-// timestamp 12px (inherited).
+// must match or rows overlap. Type: title and subtitle follow Message Text Size
+// (-1px / -2px, clamped), timestamp 12px (inherited).
 #chatlist-container .chatlist-chat,
 #chats-archived-container .chatlist-chat {
   &.row-big {
@@ -858,9 +858,27 @@ ul.chatlist {
     min-height: 3.5rem !important;
   }
 
-  .row-subtitle {
-    font-size: .875rem !important;
-    line-height: 1.25rem;
+  // Title and preview follow the Message Text Size setting (see
+  // --chatlist-*-text-size in style.scss). The right-hand cells (time, badges)
+  // keep their own sizes. !important beats the global 16px pin on
+  // `.chatlist-chat .row-title` in style.scss; the line boxes (and the 22px
+  // `.row-row` wrappers) grow with the type so descenders are never clipped.
+  .row-title:not(.row-title-right) {
+    font-size: var(--chatlist-title-text-size) !important;
+    line-height: calc(var(--chatlist-title-text-size) + 6px);
+  }
+
+  .row-title-row {
+    height: calc(var(--chatlist-title-text-size) + 6px);
+  }
+
+  .row-subtitle:not(.row-subtitle-right) {
+    font-size: var(--chatlist-subtitle-text-size) !important;
+    line-height: calc(var(--chatlist-subtitle-text-size) + 6px);
+  }
+
+  .row-subtitle-row {
+    height: calc(var(--chatlist-subtitle-text-size) + 6px);
   }
 
   // The media box is absolutely positioned and otherwise sits at the top of a

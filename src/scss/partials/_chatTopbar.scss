@@ -151,8 +151,9 @@ body.is-right-column-shown {
 		z-index: 3;
 	} */
 
+	// Same size as the chat-list title, so it follows Message Text Size too.
 	.user-title {
-		font-size: 1rem;
+		font-size: var(--chatlist-title-text-size);
 		line-height: 1.5rem;
 		max-width: calc(100% - 1.5rem);
 		display: flex;
@@ -270,7 +271,7 @@ body.is-right-column-shown {
 		}
 
 		.bottom {
-			font-size: .875rem;
+			font-size: var(--chatlist-subtitle-text-size);
 			//line-height: 18px;
 			color: var(--secondary-text-color);
 
