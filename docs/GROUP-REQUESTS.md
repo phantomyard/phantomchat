@@ -45,6 +45,14 @@ the person renamed it on a build that does not know the field. A session named
 before this field existed (non-default name, no `autoName`) counts as
 human-titled.
 
+The check is made twice: once by the policy, and again where the name is
+written. `GroupStore.updateInfo` serializes writes per group and takes a
+precondition evaluated on the record as it is at write time, so a phantom's
+rename goes through only if the title is still the one the policy saw and still
+automatic. A person who renames the session while a request is in flight keeps
+their title, and the phantom is refused. The first-prompt auto-name uses the
+same guard (it applies only while the title is still `New session`).
+
 ## Wire
 
 Both directions use NIP-17 rumors addressed to the other party only (no self

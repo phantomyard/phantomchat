@@ -193,8 +193,10 @@ describe('handleGroupRequest', () => {
       removeMember: vi.fn(async(_id, pk) => {
         g = {...g, members: g.members.filter((m) => m !== pk)};
       }),
-      renameSession: vi.fn(async(_id, name) => {
+      renameSession: vi.fn(async(_id, name, expectedName) => {
+        if(g.name !== expectedName || !sessionTitleIsAutomatic(g)) return false;
         g = {...g, name, autoName: name};
+        return true;
       }),
       reply: async(to, result) => {
         replies.push({to, result});
@@ -242,7 +244,7 @@ describe('handleGroupRequest', () => {
   it('renames an automatic session title, marking it automatic', async() => {
     g = group({kind: 'session', name: DEFAULT_SESSION_GROUP_NAME, members: [ME, ROBBIE]});
     const r = await handleGroupRequest(req({requestId: 'a7', action: 'rename', name: 'Battery review'}), deps);
-    expect(deps.renameSession).toHaveBeenCalledWith(GID, 'Battery review');
+    expect(deps.renameSession).toHaveBeenCalledWith(GID, 'Battery review', DEFAULT_SESSION_GROUP_NAME);
     expect(r).toMatchObject({status: 'ok', name: 'Battery review'});
     // The phantom's own title stays automatic, so it may refine it later...
     expect(sessionTitleIsAutomatic(g)).toBe(true);

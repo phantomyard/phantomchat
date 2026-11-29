@@ -74,6 +74,10 @@ function initGroupDB(): Promise<IDBDatabase> {
 /**
  * Singleton GroupStore class providing CRUD operations for group metadata.
  */
+/** Per-group tail of the serialized `updateInfo` chain (module-wide, so every
+ *  GroupStore in this context shares it). */
+const infoChains = new Map<string, Promise<unknown>>();
+
 export class GroupStore {
   /**
    * Save or update a group record (upsert).
@@ -199,10 +203,34 @@ export class GroupStore {
       unreadMarkAt?: number | null,
       autoName?: string
     },
-    infoTsSec = Math.floor(Date.now() / 1000)
-  ): Promise<void> {
+    infoTsSec = Math.floor(Date.now() / 1000),
+    precondition?: (current: GroupRecord) => boolean
+  ): Promise<boolean> {
+    // SERIALIZED per group: this is a read-modify-write across awaits, so two
+    // writers (a person's rename and a phantom's in-flight request, or an
+    // incoming control) must not interleave. `precondition` runs on the record
+    // as it is NOW, inside the same turn as the write, so a check like "the
+    // title is still automatic" cannot be overtaken between check and write.
+    // Resolves false (nothing written) when the precondition fails.
+    const prev = infoChains.get(groupId) ?? Promise.resolve();
+    const run = prev.catch((): void => {}).then(() => this.applyInfo(groupId, updates, infoTsSec, precondition));
+    const tail = run.catch((): void => {});
+    infoChains.set(groupId, tail);
+    tail.then(() => {
+      if(infoChains.get(groupId) === tail) infoChains.delete(groupId);
+    });
+    return run;
+  }
+
+  private async applyInfo(
+    groupId: string,
+    updates: Parameters<GroupStore['updateInfo']>[1],
+    infoTsSec: number,
+    precondition?: (current: GroupRecord) => boolean
+  ): Promise<boolean> {
     const existing = await this.get(groupId);
     if(!existing) throw new Error(`Group not found: ${groupId}`);
+    if(precondition && !precondition(existing)) return false;
     for(const field of ['name', 'description', 'avatar'] as const) {
       if(updates[field] === undefined) continue;
       existing.infoUpdatedAt = {...existing.infoUpdatedAt, [field]: Math.min(infoTsSec, Math.floor(Date.now() / 1000))};
@@ -234,6 +262,7 @@ export class GroupStore {
     }
     existing.updatedAt = Date.now();
     await this.save(existing);
+    return true;
   }
 
   /**

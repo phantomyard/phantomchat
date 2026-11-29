@@ -118,6 +118,10 @@ export interface GroupRequestFacts {
   target?: {pubkey: string; kind: ContactKind | undefined} | {error: string};
 }
 
+/** Refusal for a session whose title was not set automatically: a person
+ *  chose it, or it was named before automatic names were recorded. */
+export const TITLE_LOCKED = 'this session\'s title was not set automatically (a person chose it, or it predates automatic naming), so it is kept';
+
 const refuse = (message: string): GroupRequestPlan => ({op: 'refuse', status: 'refused', message});
 
 /** The whole policy, as a pure function of what this device knows. */
@@ -134,7 +138,7 @@ export function planGroupRequest(f: GroupRequestFacts): GroupRequestPlan {
     if(!isSession) return refuse('only a session can be renamed by a phantom; group names are the principal\'s');
     const name = cleanSessionTitle(request.name);
     if(!name) return {op: 'refuse', status: 'error', message: 'the new title is empty'};
-    if(!sessionTitleIsAutomatic(group)) return refuse('a person chose this session\'s title, and it is kept');
+    if(!sessionTitleIsAutomatic(group)) return refuse(TITLE_LOCKED);
     if(name === group.name) return {op: 'none', message: 'the session already has this title', name};
     return {op: 'rename', name};
   }
@@ -232,7 +236,11 @@ export interface GroupRequestDeps {
   isBlocked(pubkey: string): Promise<boolean>;
   addMember(groupId: string, pubkey: string): Promise<void>;
   removeMember(groupId: string, pubkey: string): Promise<void>;
-  renameSession(groupId: string, name: string): Promise<void>;
+  /** Rename a session ONLY if its title is still `expectedName` and still
+   *  automatic when the write happens (checked inside the store's serialized
+   *  write, not before it). Resolves false when a person's title got there
+   *  first: nothing was written. */
+  renameSession(groupId: string, name: string, expectedName: string): Promise<boolean>;
   reply(recipient: string, result: GroupRequestResult): Promise<void>;
   now?: () => number;
   log?: {warn(...args: any[]): void};
@@ -303,7 +311,11 @@ export async function handleGroupRequest(
   try {
     if(plan.op === 'add') await deps.addMember(request.groupId, plan.target);
     else if(plan.op === 'remove') await deps.removeMember(request.groupId, plan.target);
-    else await deps.renameSession(request.groupId, plan.name);
+    else if(!(await deps.renameSession(request.groupId, plan.name, group!.name))) {
+      // The title changed between the policy check and the write (a person
+      // renamed the session meanwhile): theirs stands.
+      return answer({status: 'refused', message: TITLE_LOCKED});
+    }
   } catch(err) {
     deps.log?.warn('[group-requests] change failed:', err);
     return answer({status: 'error', message: `the app could not make the change: ${(err as Error)?.message || 'unknown error'}`});
@@ -315,6 +327,24 @@ export async function handleGroupRequest(
     message: plan.op === 'add' ? 'added' : 'removed',
     target: plan.target,
     ...(after ? {members: after.members} : {})
+  });
+}
+
+/**
+ * A phantom's rename, guarded where it is written: the store re-checks, inside
+ * its serialized write, that the title is still the one the policy saw and
+ * still automatic. A person's rename that lands first therefore always wins
+ * (Kai's #509 finding: a check before the async lookups could be overtaken).
+ */
+export function renameSessionIfAutomatic(
+  api: {updateGroupInfo(groupId: string, info: {name: string}, options: {autoName?: boolean; onlyIf?: (g: GroupRecord) => boolean}): Promise<boolean>},
+  groupId: string,
+  name: string,
+  expectedName: string
+): Promise<boolean> {
+  return api.updateGroupInfo(groupId, {name}, {
+    autoName: true,
+    onlyIf: (current) => current.name === expectedName && sessionTitleIsAutomatic(current)
   });
 }
 
@@ -342,7 +372,7 @@ export async function handleGroupRequestRumor(msg: {from: string; content: strin
     isBlocked: (pubkey) => getMessageRequestStore().isBlocked(pubkey),
     addMember: (groupId, pubkey) => api.addMember(groupId, pubkey),
     removeMember: (groupId, pubkey) => api.removeMember(groupId, pubkey),
-    renameSession: (groupId, name) => api.updateGroupInfo(groupId, {name}, {autoName: true}),
+    renameSession: (groupId, name, expectedName) => renameSessionIfAutomatic(api, groupId, name, expectedName),
     reply: (recipient, result) => api.publishDirect(recipient, groupRequestContent(result), groupRequestTags(recipient)),
     log: console
   });
