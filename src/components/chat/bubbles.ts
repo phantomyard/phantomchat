@@ -7114,8 +7114,14 @@ export default class ChatBubbles {
     let nameContainer: HTMLElement = bubbleContainer;
 
     const hasPostAuthor = isMessage && message.post_author && !this.chat.isLikeGroup;
+    // Same null-myId hazard as `iPostedAsSomeoneElse` above: with myId unset
+    // this read false for our own outgoing media, so a photo/voice bubble kept
+    // a blank name strip until the row was rebuilt (#514).
+    const isOurOutgoing = rootScope.myId ?
+      message.fromId === rootScope.myId :
+      !!message.pFlags.out;
     const canHideNameIfMedia = !message.viaBotId &&
-      (message.fromId === rootScope.myId || !message.pFlags.out) &&
+      (isOurOutgoing || !message.pFlags.out) &&
       (!hasPostAuthor || !fwdFrom) &&
       !_isForwardOfForward/*  &&
       !fwdFromId */;
@@ -8394,7 +8400,18 @@ export default class ChatBubbles {
     const showNameForVerificationCodes = isMessageForVerificationBot(message) && !message.pFlags.local;
     // const needName = ((peerId.isAnyChat() && (peerId !== message.fromId || our)) && message.fromId !== rootScope.myId) || message.viaBotId;
 
-    const iPostedAsSomeoneElse = message.fromId !== rootScope.myId && !this.chat.isMonoforum;
+    // [PhantomChat.bubbles] P2P mode has no MTProto auth, so `rootScope.myId`
+    // can still be null when the first viewport of bubbles is painted. Against
+    // null, `message.fromId !== rootScope.myId` is true for EVERY message, so
+    // our own outgoing group bubbles get a sender name row built — and the
+    // name row is what leaves the empty strip under the text. The row is only
+    // repainted correctly once the list is rebuilt (scroll / chat switch),
+    // which is exactly the healed-after-scroll symptom (phantomchat#514).
+    // `Chat.isOurMessage` already falls back to `pFlags.out` for this case —
+    // mirror it rather than comparing against a possibly-unset myId.
+    const iPostedAsSomeoneElse = (rootScope.myId ?
+      message.fromId !== rootScope.myId :
+      !(message as Message.message).pFlags.out) && !this.chat.isMonoforum;
 
     const needName = ((iPostedAsSomeoneElse || !isOut) && this.chat.isLikeGroup) ||
       message.viaBotId ||

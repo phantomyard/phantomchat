@@ -503,7 +503,12 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
             // propagates unchanged into CrdtSync.fetchRemote(), which maps it to
             // `unavailable` and aborts — so a transient relay outage never gets
             // cast into an authoritative "absent" that republishes stale local.
-            queryLatestEvent: (filter: any) => chatAPI.queryLatestEvent(filter) as any
+            queryLatestEvent: (filter: any) => chatAPI.queryLatestEvent(filter) as any,
+            // Read side of a sharded domain (read-state only: see the `shard`
+            // flag below). Throws when no relay answered, so a cold socket can
+            // never be mistaken for "nothing published yet".
+            queryTaggedEvents: (kind: number, tag: string, limit?: number) =>
+              chatAPI.queryTaggedEvents(kind, tag, limit)
           };
           const crdtCrypto = {
             encrypt: (plain: string) => nip44Encrypt(plain, convKey),
@@ -709,6 +714,12 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
           const readStateSync = new CrdtSync({
             dTag: READ_STATE_SYNC_D_TAG, version: READ_STATE_SYNC_VERSION,
             acceptedVersions: READ_STATE_SYNC_ACCEPTED_VERSIONS,
+            // One entry PER CONVERSATION, so a busy account's snapshot passes
+            // nip44's 65535-byte plaintext cap and every publish throws
+            // "invalid plaintext size" — read state then silently stops syncing
+            // across devices. Safe to shard: this domain's merge is max-wins on
+            // a monotonic cursor and it has no tombstones.
+            shard: true,
             merge: mergeReadStateMaps,
             chatAPI: crdtChatAPI, adapter: readStateAdapter, ...crdtCrypto
           });
