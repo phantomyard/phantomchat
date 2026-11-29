@@ -279,7 +279,7 @@
     },
     "src/components/sidebarRight/tabs/phantomchatGroupEdit.ts": {
       "stable": "460e95bed92c20ad09f1cefe15782c65303646a6dfb352e086ee30b63fb14588",
-      "preview": "54537e6944d2cf1898a75eda3748281245d62a36261c8bc9b550a1c196ce3468",
+      "preview": "18f22466ec140000f9830b040c6a9dd5f449204d8d3e68e7658ca7414c51ec88",
       "reason": "Adds the `peer-editor-pane` marker class to the group/session editor's container, before the group lookup can bail out, so the outside-click rule recognizes the pane. Class name only, nothing persisted."
     },
     "src/components/chat/input.ts": {
@@ -794,7 +794,7 @@
     },
     "src/components/sidebarLeft/tabs/newGroup.ts": {
       "stable": "7f0733402d2066e7e891a931513cac501adee5280d94e640a7b1f5b57546049e",
-      "preview": "dd371c667b7d2490b2d7291782b7b2a15cf25ae7cad813a877959fa5b53289ff",
+      "preview": "668d23593e84a4d8a78e40dcc050b3d754191a622b844ae69c346d764097de62",
       "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys."
     },
     "src/components/sidebarLeft/tabs/phantomchatNewGroup.ts": {
@@ -1256,6 +1256,14 @@
       "stable": "absent",
       "preview": "b05e48563ea7a8e7f37dcb3b88909f1be5e56f31e269db6c67e4826ebb69fd7f",
       "reason": "Phantom group requests (docs/GROUP-REQUESTS.md): a phantom asks the admin's app to add/remove a Phantom contact or retitle a session, and the app makes the change as admin through the existing addMember/removeMember/updateGroupInfo paths after checking the rules (planGroupRequest). New request/answer rumors tagged phantomchat-group-request + control, no group tag, one recipient, no self copy; older clients drop them on the control tag and the receive path drops them before render. New optional GroupRecord.autoName string (the name an automatic rename last gave a session; absent = unknown, so a legacy non-default name counts as human-set); legacy readers ignore it and the groups CRDT carries the whole v2 record unchanged. New bounded localStorage key 'phantomchat:group-requests-seen' (request-id replay guard). No schema version, database, identity, encryption or required wire-field change; existing control payloads unchanged. Independent exact-head content review required. Review round (#509): the rename is guarded where it is written (renameSessionIfAutomatic): applied only if the title is still the one the policy saw and still automatic; otherwise refused. No stored-format change. Rename on request: a rename request may carry optional asked:true (the principal asked the phantom); the app then also renames a classic group or a person-titled session through the existing updateGroupInfo path WITHOUT autoName (a typed-rename write), still guarded by an onlyIf on the title the policy saw. Additive optional request field; older apps ignore it and refuse as before. No stored-format, schema, wire-required field or identity change. Independent exact-head content review required."
+    },
+    "src/components/inputField.ts": {
+      "stable": "06946f4cb28082223d302a6fee58a474353e6d8dd2c0d08fd3534e5e353e0895",
+      "preview": "13710e3f3f4be12ec7b049e120a8b61b8012f8f132f14260373110cc66dead6c"
+    },
+    "src/helpers/dom/getRichElementValue.ts": {
+      "stable": "3532df56fb3c44219f828a2282b42d1893b9b7a5a034f482cdfa3d2aea04f784",
+      "preview": "8d49a60f7b641b6b14996444d432d1db16b612516911fc2b112ced3b2b906d59"
     }
   }
 }
