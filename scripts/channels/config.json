@@ -280,7 +280,7 @@
     "src/components/sidebarRight/tabs/phantomchatGroupEdit.ts": {
       "stable": "460e95bed92c20ad09f1cefe15782c65303646a6dfb352e086ee30b63fb14588",
       "preview": "18f22466ec140000f9830b040c6a9dd5f449204d8d3e68e7658ca7414c51ec88",
-      "reason": "Adds the `peer-editor-pane` marker class to the group/session editor's container, before the group lookup can bail out, so the outside-click rule recognizes the pane. Class name only, nothing persisted."
+      "reason": "Adds the `peer-editor-pane` marker class to the group/session editor's container, before the group lookup can bail out, so the outside-click rule recognizes the pane. Class name only, nothing persisted. Plain-paste fix: the name field passes plainPaste (paste inserts clipboard text/plain only). UI only, nothing persisted or on the wire changes."
     },
     "src/components/chat/input.ts": {
       "stable": "00902fb8dd1f3fb11ad72d8746fcbde66f54daf52e8d6c77f2c664f208e8bdb5",
@@ -795,7 +795,7 @@
     "src/components/sidebarLeft/tabs/newGroup.ts": {
       "stable": "7f0733402d2066e7e891a931513cac501adee5280d94e640a7b1f5b57546049e",
       "preview": "668d23593e84a4d8a78e40dcc050b3d754191a622b844ae69c346d764097de62",
-      "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys."
+      "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys. Plain-paste fix: the name field passes plainPaste (paste inserts clipboard text/plain only). UI only, nothing persisted or on the wire changes."
     },
     "src/components/sidebarLeft/tabs/phantomchatNewGroup.ts": {
       "stable": "62ea3758ea01f6b53fc85654e52b73bb51e783e58cc1b5e73ee444999ad423f6",
@@ -1259,11 +1259,13 @@
     },
     "src/components/inputField.ts": {
       "stable": "06946f4cb28082223d302a6fee58a474353e6d8dd2c0d08fd3534e5e353e0895",
-      "preview": "13710e3f3f4be12ec7b049e120a8b61b8012f8f132f14260373110cc66dead6c"
+      "preview": "13710e3f3f4be12ec7b049e120a8b61b8012f8f132f14260373110cc66dead6c",
+      "reason": "New optional plainPaste field option (data-plain-paste): paste into that field inserts the clipboard text/plain flavour only, skipping the rich HTML path. Existing fields unchanged. UI only; no stored-format, localStorage or wire change."
     },
     "src/helpers/dom/getRichElementValue.ts": {
       "stable": "3532df56fb3c44219f828a2282b42d1893b9b7a5a034f482cdfa3d2aea04f784",
-      "preview": "8d49a60f7b641b6b14996444d432d1db16b612516911fc2b112ced3b2b906d59"
+      "preview": "8d49a60f7b641b6b14996444d432d1db16b612516911fc2b112ced3b2b906d59",
+      "reason": "Plain-value reads (no entity list) skip the per-element entity prefill, which used to throw on any formatted child (pasted <b>). Entity-collecting reads unchanged. Pure DOM read; no stored-format or wire change."
     }
   }
 }
