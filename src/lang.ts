@@ -593,7 +593,6 @@ const lang = {
   },
   'ContactNoteRow': 'Notes',
   'ContactName': 'Contact Name',
-  'ContactLocalTools': 'Local tools',
   'ContactLocalAccessOff': 'Local access not allowed',
   'ContactLocalAccessEnable': 'Enable',
   'ContactNoteRowDesc': 'only visible to you',
