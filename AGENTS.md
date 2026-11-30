@@ -197,6 +197,13 @@ hot paths that **violate** it. Don't reintroduce the violations below.
    when the tombstone was not written. Any new path that can feed the chat or
    contact list, or that acts on an inbound event, gets a case in
    `src/tests/phantomchat/delete-is-final.test.ts` in the same PR.
+   A delete must also REACH those choke points: tweb's managers run in a
+   Worker, where any method missing from `PHANTOMCHAT_BRIDGE_METHODS` is
+   answered `true` by the `.delete`/`.block`/... action prefix and never gets
+   to VMT (this is how Delete chat silently bounced back). Every destructive
+   method VMT handles is in `REQUIRED_BRIDGE_METHODS`, and
+   `delete-reaches-vmt.test.ts` drives the real Worker intercept — a test
+   that calls `VMT.handleMethod` directly proves nothing about routing.
 
 ## Settings screens: one design (MUST)
 
