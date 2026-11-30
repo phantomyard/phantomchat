@@ -118,7 +118,7 @@ describe('contact-prefs store', () => {
       cancel: vi.fn(async(runId: string) => pending.get(runId)?.({status: 'error', output: 'aborted'}))
     };
     const newHost = () => {
-      const host = new LocalToolsHost({dataDir, tools, confirm: async() => true, deviceName: 'pc'});
+      const host = new LocalToolsHost({dataDir, tools, deviceName: 'pc'});
       host.setOwner(OWNER);
       return host;
     };
@@ -127,13 +127,13 @@ describe('contact-prefs store', () => {
     const desktop = (host: LocalToolsHost) => (window as any).phantomchatDesktop = {localTools: {
       setOwner: async() => ({enabled: host.enabled(), capability: null as unknown}),
       enabled: async() => host.enabled(),
-      set: (p: string, on: boolean, name: string) => host.setLocalAccess(p, on, name),
+      set: (p: string, on: boolean) => host.setLocalAccess(p, on),
       message: (s: string, payload: unknown, g: any) => host.handleMessage(s, payload as any, g)
     }};
     try {
       const host = newHost();
       desktop(host);
-      expect((await host.setLocalAccess(HEX, true, 'Kai')).enabled).toBe(true);
+      expect((await host.setLocalAccess(HEX, true)).enabled).toBe(true);
       await setContactPrefs(HEX, {kind: 'phantom', localTools: true});
       const running = call(host, 'c1', {hang: true});
       await new Promise((r) => setTimeout(r, 0));
@@ -318,16 +318,17 @@ describe('New Contact pane', () => {
     expect(q('add-contact-scan-local').style.display).toBe('none');
   });
 
-  it('Phantom shows Local tools only with the desktop gate; Human never', async() => {
+  it('has no Local tools toggle for any type, on the web or on desktop', async() => {
     await open();
-    expect(visible('add-contact-local-tools')).toBe(false);
+    expect(q('add-contact-local-tools')).toBeNull();
     document.body.innerHTML = '';
     (window as any).phantomchatDesktop = {localTools: desktopLocalTools(true)};
     await open();
-    expect(visible('add-contact-local-tools')).toBe(true);
-    q('add-contact-kind-human').click();
-    expect(visible('add-contact-local-tools')).toBe(false);
-    expect(visible('add-contact-notifications')).toBe(true);
+    for(const kind of ['phantom', 'human']) {
+      q('add-contact-kind-' + kind).click();
+      expect(q('add-contact-local-tools')).toBeNull();
+      expect(visible('add-contact-notifications')).toBe(true);
+    }
   });
 
   it('draws QR and Scan as icon buttons inside the npub field', async() => {
@@ -359,7 +360,7 @@ describe('New Contact pane', () => {
     expect(q('add-contact-name').closest('.input-field')).toBeTruthy();
     expect(q('add-contact-npub').closest('.input-field')).toBeTruthy();
     expect(q('add-contact-name').closest('.input-wrapper')).toBeTruthy();
-    for(const id of ['add-contact-notifications', 'add-contact-local-tools']) {
+    for(const id of ['add-contact-notifications']) {
       expect(q(id).closest('.checkbox-field')).toBeTruthy();
       expect(q(id).closest('.row')).toBe(q(id + '-row'));
     }
@@ -434,7 +435,9 @@ describe('New Contact pane', () => {
     expect(dialog.querySelectorAll('input[type="text"]').length).toBe(2); // name + npub
   });
 
-  it('adding a Human saves the kind before the add and never stores Local tools', async() => {
+  it('adding a Human saves the kind before the add and never grants Local tools', async() => {
+    const localTools = desktopLocalTools(true);
+    (window as any).phantomchatDesktop = {localTools};
     const added = await open(NPUB);
     q('add-contact-kind-human').click();
     (q('add-contact-name') as HTMLInputElement).value = 'Corinne';
@@ -448,14 +451,14 @@ describe('New Contact pane', () => {
     expect(kindAtAdd).toBe('human');
     expect(addP2PContact.mock.calls[0][0]).toMatchObject({pubkey: NPUB, nickname: 'Corinne', deliberate: true});
     expect((await getContactPrefs(HEX))?.localTools).toBe(false);
+    expect(localTools.set).not.toHaveBeenCalled();
     expect(managers.appMessagesManager.togglePeerMute).not.toHaveBeenCalled();
   });
 
-  it('Phantom with Local tools on and Notifications off is stored, allowed by main, and muted', async() => {
+  it('adding a Phantom on desktop grants Local tools with no click; Notifications off mutes it', async() => {
     const localTools = desktopLocalTools(true);
     (window as any).phantomchatDesktop = {localTools};
     const added = await open(NPUB);
-    (q('add-contact-local-tools') as HTMLInputElement).checked = true;
     (q('add-contact-notifications') as HTMLInputElement).checked = false;
     q('add-contact-submit').click();
     await vi.waitFor(() => expect(added).toHaveBeenCalled());
@@ -464,10 +467,25 @@ describe('New Contact pane', () => {
     expect(await getContactPrefs(HEX)).toMatchObject({kind: 'phantom', localTools: true});
   });
 
-  it('a Cancel in main\'s Allow dialog leaves Local tools off; the contact is still added', async() => {
+  it('adding a Phantom on the web grants nothing and stores Local tools off', async() => {
+    const added = await open(NPUB);
+    q('add-contact-submit').click();
+    await vi.waitFor(() => expect(added).toHaveBeenCalled());
+    expect(await getContactPrefs(HEX)).toMatchObject({kind: 'phantom', localTools: false});
+  });
+
+  it('a Provider contact is granted Local tools too', async() => {
+    const localTools = desktopLocalTools(true);
+    (window as any).phantomchatDesktop = {localTools};
+    const {addTypedContact} = await import('@components/sidebarRight/tabs/addContact');
+    await addTypedContact(managers, {npub: NPUB, nickname: 'Claude', kind: 'provider', notifications: true, persona: 'claude'});
+    expect(localTools.set).toHaveBeenCalledWith(HEX, true, 'Claude');
+    expect(await getContactPrefs(HEX)).toMatchObject({kind: 'provider', localTools: true, persona: 'claude'});
+  });
+
+  it('a grant main refuses or throws on leaves Local tools off; the contact is still added', async() => {
     (window as any).phantomchatDesktop = {localTools: desktopLocalTools(false)};
     const added = await open(NPUB);
-    (q('add-contact-local-tools') as HTMLInputElement).checked = true;
     q('add-contact-submit').click();
     await vi.waitFor(() => expect(added).toHaveBeenCalled());
     await vi.waitFor(async() => expect((await getContactPrefs(HEX))?.localTools).toBe(false));
@@ -480,7 +498,7 @@ describe('New Contact pane', () => {
     addP2PContact.mockImplementationOnce(async() => { throw new Error('relay down'); });
     const {addTypedContact} = await import('@components/sidebarRight/tabs/addContact');
     await expect(addTypedContact(managers, {
-      npub: NPUB, nickname: 'X', kind: 'human', localTools: false, notifications: true
+      npub: NPUB, nickname: 'X', kind: 'human', notifications: true
     })).rejects.toThrow('relay down');
     expect(await getContactPrefs(HEX)).toEqual(before);
     _resetContactPrefsForTests();
@@ -491,7 +509,7 @@ describe('New Contact pane', () => {
     addP2PContact.mockImplementationOnce(async() => { throw new Error('relay down'); });
     const {addTypedContact} = await import('@components/sidebarRight/tabs/addContact');
     await expect(addTypedContact(managers, {
-      npub: NPUB, nickname: 'X', kind: 'phantom', localTools: true, notifications: true
+      npub: NPUB, nickname: 'X', kind: 'phantom', notifications: true
     })).rejects.toThrow('relay down');
     expect(await getContactPrefs(HEX)).toBeUndefined();
     _resetContactPrefsForTests();
@@ -504,7 +522,7 @@ describe('New Contact pane', () => {
     try {
       const {addTypedContact} = await import('@components/sidebarRight/tabs/addContact');
       const result = await addTypedContact(managers, {
-        npub: NPUB, nickname: 'Corinne', kind: 'human', localTools: false, notifications: true
+        npub: NPUB, nickname: 'Corinne', kind: 'human', notifications: true
       } as any);
       expect(result.hexPubkey).toBe(HEX);
       expect(addP2PContact).toHaveBeenCalledTimes(1);
