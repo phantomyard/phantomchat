@@ -21,6 +21,7 @@ import {wrapEmojiTextWithEntities} from '@lib/richTextProcessor/wrapEmojiText';
 import EditFolderInput from '@components/sidebarLeft/tabs/editFolderInput';
 import {toastNew, toast} from '@components/toast';
 import {isP2PPeerId} from '@lib/phantomchat/bridge-invariants';
+import {bindLocalAccessControl, createLocalAccessChip} from '@components/localAccessChip';
 import appSidebarRight from '..';
 
 export default class AppEditContactTab extends SliderSuperTab {
@@ -109,16 +110,16 @@ export default class AppEditContactTab extends SliderSuperTab {
       inputWrapper.append(this.nameInputField.container);
       if(isProvider) this.nameInputField.container.setAttribute('data-readonly', '1');
       inputFields.push(this.nameInputField);
-      // Phantom: the switch is main's Local tools gate (phantombot #747), so it
-      // only exists in a desktop build that has it, and main's list is the
-      // truth.
-      const localToolsMod = contactKind === 'phantom' ? await import('@lib/phantomchat/local-tools') : undefined;
+      // Phantom and Provider: the switch is main's Local tools gate (phantombot
+      // #747), so it only exists in a desktop build that has it, and main's
+      // list is the truth. Adding the contact turned it on; this switch is
+      // how it is turned off (and back on, with no dialog).
+      const localToolsMod = prefsMod.kindSupportsLocalTools(contactKind) ? await import('@lib/phantomchat/local-tools') : undefined;
       const localToolsApi = localToolsMod?.getLocalToolsApi();
-      // Provider: no switch until the engine can turn a hosted channel's tools off.
-      const offerLocalTools = !!contactPubkey && contactKind === 'phantom' && !!localToolsApi;
-      const localToolsOn = localToolsApi && contactPubkey ?
+      const offerLocalTools = !!contactPubkey && !!localToolsApi;
+      const localToolsOn = offerLocalTools ?
         (await localToolsApi.enabled().catch((): string[] => [])).includes(contactPubkey) :
-        !!prefs?.localTools;
+        false;
       this.localToolsCheckboxField = offerLocalTools ?
         new CheckboxField({text: 'ContactLocalTools', checked: localToolsOn}) :
         undefined;
@@ -200,22 +201,20 @@ export default class AppEditContactTab extends SliderSuperTab {
           // the text fields.
           const field = this.localToolsCheckboxField;
           const pubkey = this.contactPubkey;
-          field.input.addEventListener('change', async(e) => {
-            if(!e.isTrusted) return;
-            const wanted = field.checked;
-            try {
-              let on = wanted;
-              if(localToolsMod && localToolsApi) {
-                const user = await this.managers.appUsersManager.getUser(userId).catch((): undefined => undefined);
-                const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'This contact';
-                // ON asks in a native dialog; a Cancel leaves it off.
-                on = await localToolsMod.setPhantomLocalTools(pubkey, wanted, name);
-                field.checked = on;
-              }
-              await prefsMod.setContactPrefs(pubkey, {localTools: on});
-            } catch(err) {
+          // While the switch is off a warning chip shows, with Enable.
+          const chip = createLocalAccessChip();
+          bindLocalAccessControl({
+            field,
+            chip,
+            setLocalTools: async(wanted) => {
+              const user = await this.managers.appUsersManager.getUser(userId).catch((): undefined => undefined);
+              const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'This contact';
+              return localToolsMod.setPhantomLocalTools(pubkey, wanted, name);
+            },
+            // Nothing reads this to decide; it keeps an older build's switch right.
+            mirror: (on) => prefsMod.setContactPrefs(pubkey, {localTools: on}),
+            onError: (err) => {
               console.error('[PhantomChat] failed to save Local tools', err);
-              field.checked = !wanted;
               toastNew({langPackKey: 'Error.AnError'});
             }
           });
@@ -225,7 +224,7 @@ export default class AppEditContactTab extends SliderSuperTab {
             listenerSetter: this.listenerSetter
           });
           localToolsRow.container.setAttribute('data-testid', 'edit-contact-local-tools');
-          section.content.append(localToolsRow.container);
+          section.content.append(localToolsRow.container, chip.container);
         }
 
         notificationsRow = new Row({

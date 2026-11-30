@@ -46,8 +46,12 @@ phantombot would ignore the flags and open its interactive setup.
 ## Local tools for Phantom contacts
 
 A remote phantom (phantombot `device list|call`, #747) can run tools on this
-PC when that contact's Local tools switch is ON. Turning it on shows one
-native Allow dialog; off revokes at once. The gate is
+PC when that contact's Local tools switch is ON. Adding a Phantom or Provider
+contact in the desktop app turns it on silently: no checkbox, no dialog. Anyone
+who does not want a local phantom uses the web app, where local tools do not
+exist. The only control is OFF in the contact's Edit pane, which revokes at
+once; the contact then shows a "Local access not allowed" chip whose Enable
+turns it back on, again with no dialog. The gate is
 `electron/localTools/`; the tools run in the bundled engine (`tools.run`,
 Pi's own built-ins).
 

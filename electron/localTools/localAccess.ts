@@ -2,7 +2,8 @@
  * The per-contact "Local PC access" gate (issue #276; restored for the contacts redesign).
  *
  * Stored by the main process and never derived from anything a remote sends. A
- * contact is ON only after the native Allow dialog was accepted. A kind-0
+ * contact is ON once the principal added it as a Phantom (or Provider) in the
+ * desktop app, until they turn it off in its Edit pane. A kind-0
  * `bot: true` grants nothing: this file does not know that flag exists.
  *
  * Deliberately has no Electron import, so the rules can be tested directly.

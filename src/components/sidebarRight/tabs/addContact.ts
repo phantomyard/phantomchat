@@ -29,10 +29,14 @@ import {applyNewContactVoice, createNewContactVoicePicker, newContactVoiceHint, 
  * IS, and each type shows only its own fields:
  *
  *   Phantom  — npub (+ Scan, desktop only), Phantom avatar, Contact Name,
- *              Local tools, Notifications
+ *              Notifications
  *   Human    — npub, Human avatar, Contact Name, Notifications
  *   Provider — desktop only: provider, token, model, Phantom avatar,
- *              Contact Name, Local tools, Notifications
+ *              Contact Name, Notifications
+ *
+ * There is no Local tools toggle: on a desktop build, adding a Phantom or a
+ * Provider grants it local tools silently (see addTypedContact). Anyone who
+ * does not want that uses the web app, where local tools do not exist.
  *
  * Scan and Provider need desktop capabilities that ship with the bundled
  * phantombot update; until the desktop app reports them they stay hidden
@@ -44,7 +48,6 @@ export interface AddContactSubmit {
   nickname: string;
   kind: ContactKind;
   notifications: boolean;
-  localTools: boolean;
   /** Provider contacts: the bundled-engine persona behind the npub. */
   persona?: string;
 }
@@ -218,7 +221,6 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
 
   // Scan: find phantombot personas installed on this PC (desktop only).
   const scanAvailable = canScanLocalPersonas();
-  const localToolsAvailable = typeof (desktopApi() as any)?.localTools?.message === 'function';
   const scanBtn = makeIconButton('search', 'Find phantombot personas on this PC', 'add-contact-scan-local');
   scanBtn.style.insetInlineEnd = '46px';
 
@@ -273,7 +275,7 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
   inputWrapper.append(nameField.container, npubField.container, scanList, providerBox);
 
   // --- Toggles: the Edit pane's checkbox Rows ----------------------------
-  const makeToggleRow = (text: 'ContactLocalTools' | 'Notifications', checked: boolean, testId: string) => {
+  const makeToggleRow = (text: 'Notifications', checked: boolean, testId: string) => {
     const field = new CheckboxField({text});
     field.input.setAttribute('data-testid', testId);
     const row = new Row({checkboxField: field, withCheckboxSubtitle: true});
@@ -283,13 +285,12 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
     field.checked = checked;
     return {row: row.container, input: field.input};
   };
-  const localTools = makeToggleRow('ContactLocalTools', false, 'add-contact-local-tools');
   const notifications = makeToggleRow('Notifications', true, 'add-contact-notifications');
 
   const errorEl = el('div', SIDE_CSS + 'color:var(--danger-color);font-size:.875rem;min-height:18px;margin-top:.5rem;');
   errorEl.setAttribute('data-testid', 'add-contact-error');
 
-  content.append(segment, avatarWrap, inputWrapper, localTools.row, notifications.row, errorEl);
+  content.append(segment, avatarWrap, inputWrapper, notifications.row, errorEl);
 
   // Same save control as the contact and group Edit panes. `.btn-corner`
   // rests below the pane until `.is-visible`, so it is set once: the button
@@ -327,11 +328,6 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
       b.style.background = on ? 'var(--primary-color)' : 'transparent';
       b.style.color = on ? '#fff' : 'var(--primary-text-color)';
     });
-    // Local tools: Phantom on a desktop build with the Local tools gate. A
-    // Provider runs on this PC's engine with its tools, and the engine has no
-    // per-channel switch yet, so it shows none rather than one that does
-    // nothing. Never Human.
-    localTools.row.style.display = k === 'phantom' && localToolsAvailable ? '' : 'none';
     const showScan = k === 'phantom' && scanAvailable;
     scanBtn.style.display = showScan ? 'flex' : 'none';
     // Keep the typed text clear of the icon buttons inside the field.
@@ -750,7 +746,6 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
         nickname: nameField.value.trim(),
         kind: 'provider',
         notifications: notifications.input.checked,
-        localTools: false,
         persona: created.persona
       });
       opts.onDone();
@@ -768,8 +763,7 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
       npub: npubInput.value.trim(),
       nickname: nameField.value.trim(),
       kind,
-      notifications: notifications.input.checked,
-      localTools: kind !== 'human' && localTools.input.checked
+      notifications: notifications.input.checked
     };
     if(!isValidNpub(submit.npub)) {
       errorEl.textContent = 'Invalid npub format';
@@ -903,9 +897,10 @@ export async function openAddContactPane(opts: ShowAddContactOptions): Promise<v
 }
 
 /**
- * Save the contact's type + Local tools BEFORE the add, so the first render
- * of the new chat already uses the right avatar; then add through the
- * canonical helper and apply the Notifications choice.
+ * Save the contact's type BEFORE the add, so the first render of the new chat
+ * already uses the right avatar; then add through the canonical helper, grant
+ * Local tools (Phantom and Provider, desktop only) and apply the Notifications
+ * choice.
  *
  * The prefs are cosmetic: a store that cannot write (private window, quota)
  * never blocks the add. If the add itself fails, the prefs go back to what
@@ -922,7 +917,9 @@ export async function addTypedContact(managers: AppManagers, submit: AddContactS
     previous = await getContactPrefs(hex);
     await setContactPrefs(hex, {
       kind: submit.kind,
-      localTools: submit.localTools,
+      // Mirror only, for a rollback to an older build; main's grant below is
+      // the truth and nothing reads this to decide.
+      localTools: false,
       ...(submit.persona ? {persona: submit.persona} : {})
     });
     wrote = true;
@@ -949,13 +946,17 @@ export async function addTypedContact(managers: AppManagers, submit: AddContactS
     throw err;
   }
 
-  // Phantom + Local tools: main's gate decides (native Allow dialog). A
-  // Cancel turns the saved switch back off; the contact is added either way.
-  if(submit.kind === 'phantom' && submit.localTools) {
+  // Phantom or Provider on a desktop build: adding it IS the grant. No
+  // checkbox, no dialog. The web app has no local tools, so nothing happens
+  // there. A failed grant never fails the add: the Edit pane then shows the
+  // "Local access not allowed" chip with Enable.
+  if(submit.kind !== 'human') {
     try {
       const {getLocalToolsApi, setPhantomLocalTools} = await import('@lib/phantomchat/local-tools');
-      const on = getLocalToolsApi() ? await setPhantomLocalTools(hex, true, submit.nickname || 'This contact') : false;
-      if(!on && wrote) await setContactPrefs(hex, {localTools: false});
+      if(getLocalToolsApi()) {
+        const on = await setPhantomLocalTools(hex, true, submit.nickname || 'This contact');
+        if(on && wrote) await setContactPrefs(hex, {localTools: true});
+      }
     } catch(err) {
       console.warn('[AddContactPane] could not turn on Local tools', err);
     }

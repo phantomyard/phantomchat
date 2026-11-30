@@ -73,8 +73,9 @@ export async function handleLocalToolsRumor(msg: {from: string; content: string}
 }
 
 /**
- * Flip a Phantom contact's Local tools. ON shows main's native Allow dialog.
- * Returns the state main ended up with (false when declined or unavailable).
+ * Flip a Phantom contact's Local tools. No dialog either way: the add is the
+ * grant, and OFF in the Edit pane is the only control. Returns the state main
+ * ended up with (false when unavailable).
  */
 export async function setPhantomLocalTools(pubkey: string, on: boolean, contactName: string): Promise<boolean> {
   const api = getLocalToolsApi();

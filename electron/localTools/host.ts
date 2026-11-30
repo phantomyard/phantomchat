@@ -57,8 +57,6 @@ export interface EngineTools {
 export interface LocalToolsHostOptions {
   dataDir: string;
   tools: EngineTools;
-  /** Native dialog in main; true only on an explicit Allow. */
-  confirm(contactName: string): Promise<boolean>;
   /** Running call count changed (for an activity indicator). */
   onActivity?(running: number): void;
   now?: () => number;
@@ -127,16 +125,16 @@ export class LocalToolsHost {
   }
 
   /**
-   * Flip one contact's switch. ON asks in the native dialog; OFF never asks and
-   * cancels what that contact has running. Returns the state main ended up
+   * Flip one contact's switch. Neither direction asks: adding a phantom to the
+   * desktop app is the grant, and OFF in its Edit pane is the only control.
+   * OFF cancels what that contact has running. Returns the state main ended up
    * with, and the message the contact should now be sent.
    */
-  async setLocalAccess(pubkey: string, on: boolean, contactName: string): Promise<{enabled: boolean; notify: ToolMessage | null}> {
+  async setLocalAccess(pubkey: string, on: boolean): Promise<{enabled: boolean; notify: ToolMessage | null}> {
     if(!isHexPubkey(pubkey) || !this.state.ownerPubkey || pubkey === this.state.ownerPubkey) return {enabled: false, notify: null};
     const current = isEnabled(this.state, pubkey);
     if(on === current) return {enabled: current, notify: null};
     if(on) {
-      if(!await this.options.confirm(contactName)) return {enabled: false, notify: null};
       this.state.enabled[pubkey] = this.now();
       this.save();
       return {enabled: true, notify: this.capability()};
