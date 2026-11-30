@@ -209,6 +209,33 @@ describe('Delete CHAT = gone for good; only a genuinely new message starts a fre
     expect((await store.getMessagesPage(conv, 50)).messages).toHaveLength(0);
   });
 
+  it('a stale write from ANOTHER TAB cannot resurrect history after this tab purged (PR #520 review)', async() => {
+    // Two MessageStore instances over the same IndexedDB = two tabs.
+    const PEER = '6'.repeat(64);
+    const tabA = ms.getMessageStore();
+    const tabB = new ms.MessageStore();
+    const conv2 = tabA.getConversationId(ME, PEER);
+    const t0 = now() - 1000;
+    await tabA.saveMessage({...row(freshId(), t0, 10), conversationId: conv2, senderPubkey: PEER});
+    // Tab B's cached gate says "alive" and its write is paused right there.
+    let release!: () => void;
+    const paused = new Promise<boolean>((r) => { release = () => r(false); });
+    const spy = vi.spyOn(tabB, 'isTombstoned').mockReturnValueOnce(paused);
+    const late = tabB.saveMessage({...row(freshId(), t0 + 1, 11), conversationId: conv2, senderPubkey: PEER});
+    // Tab A deletes the chat and reads it once (marks it purged).
+    const del = now();
+    await tabA.setTombstone(conv2, del, await tabA.getConversationEventIds(conv2));
+    await tabA.deleteMessages(conv2);
+    expect(await tabA.getMessages(conv2, 50)).toHaveLength(0);
+    // Tab B's stale write now runs.
+    release();
+    await late;
+    spy.mockRestore();
+    expect(await tabA.getMessages(conv2, 50)).toHaveLength(0);
+    expect((await tabA.getMessagesPage(conv2, 50)).messages).toHaveLength(0);
+    expect(await tabB.getMessages(conv2, 50)).toHaveLength(0);
+  });
+
   it('the delete survives a restart (cold cache)', async() => {
     const fresh = new ms.MessageStore();
     expect(await fresh.isTombstoned(conv, OLD, now() + 60)).toBe(true);

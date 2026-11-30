@@ -456,8 +456,17 @@ export class MessageStore {
     // review): if the prune step fails, the transaction aborts and the insert
     // rolls back with it — the store can never persist a row that breaches the
     // cap invariant, and readers never observe an over-cap conversation.
+    let refused = false;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
+      // TOMBSTONE_STORE is in scope so the tombstone is re-read INSIDE the
+      // write transaction. IndexedDB serialises overlapping readwrite
+      // transactions across every connection (tabs included), so a delete
+      // either committed before this check (we refuse) or after this write
+      // (its wipe removes the row). The pre-check above is a cache fast path
+      // only; this is the gate. Without it, a write that passed the cached
+      // check before another tab's delete committed after that tab had
+      // already purged, and the deleted row came back (PR #520 review, Kai).
+      const tx = db.transaction([STORE_NAME, TOMBSTONE_STORE], 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const index = store.index('eventId');
 
@@ -466,6 +475,7 @@ export class MessageStore {
       // event must remain retryable. marking in onsuccess (pre-commit) creates
       // a silent drop on retry — see review #113 by Kai.
       tx.oncomplete = () => {
+        if(refused) { resolve(); return; }
         this.markSeen(msg.eventId);
         // A delete that landed while this write was in flight: the row may be
         // pre-watermark history. The next read purges it (purgeTombstoned).
@@ -477,47 +487,66 @@ export class MessageStore {
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
 
+      const write = () => {
       // Check if exists
-      const getReq = index.getKey(msg.eventId);
-      getReq.onsuccess = () => {
-        if(getReq.result !== undefined) {
+        const getReq = index.getKey(msg.eventId);
+        getReq.onsuccess = () => {
+          if(getReq.result !== undefined) {
           // Update existing — MERGE fields to preserve mid/twebPeerId/isOutgoing
           // that may have been set by a parallel save (send bridge vs ChatAPI race)
-          const readReq = store.get(getReq.result);
-          readReq.onsuccess = () => {
-            const existing = readReq.result as StoredMessage | undefined;
-            // A spread copies EXPLICITLY-undefined keys over the existing value,
-            // so a partial writer that carries `senderPubkey: undefined` (e.g. a
-            // device-sync row pulled from another device, where the field is
-            // typed required but is wire data and absent on legacy rows) blanks
-            // the sender of a row we already had. That loss is invisible until
-            // the next reload: getGroupHistory can then emit no `from_id`, and
-            // tweb's saveMessages falls back to `fromId = peerId` — the CHAT —
-            // so the bubble renders the group's own title and avatar as the
-            // sender. Strip undefined keys so an OMITTED field always falls back
-            // to the existing row and can never erase it.
-            const incoming = Object.fromEntries(
-              Object.entries(msg).filter(([, v]) => v !== undefined)
-            ) as PartialStoredMessage;
-            const merged = {...(existing || {}), ...incoming};
-            // Preserve non-null fields from existing record
-            if(existing?.mid && !msg.mid) merged.mid = existing.mid;
-            if(existing?.twebPeerId && !msg.twebPeerId) merged.twebPeerId = existing.twebPeerId;
-            if(existing?.isOutgoing !== undefined && msg.isOutgoing === undefined) merged.isOutgoing = existing.isOutgoing;
-            if(existing?.editedAt && !msg.editedAt) merged.editedAt = existing.editedAt;
-            store.put(merged, getReq.result);
-          };
-        } else {
+            const readReq = store.get(getReq.result);
+            readReq.onsuccess = () => {
+              const existing = readReq.result as StoredMessage | undefined;
+              // A spread copies EXPLICITLY-undefined keys over the existing value,
+              // so a partial writer that carries `senderPubkey: undefined` (e.g. a
+              // device-sync row pulled from another device, where the field is
+              // typed required but is wire data and absent on legacy rows) blanks
+              // the sender of a row we already had. That loss is invisible until
+              // the next reload: getGroupHistory can then emit no `from_id`, and
+              // tweb's saveMessages falls back to `fromId = peerId` — the CHAT —
+              // so the bubble renders the group's own title and avatar as the
+              // sender. Strip undefined keys so an OMITTED field always falls back
+              // to the existing row and can never erase it.
+              const incoming = Object.fromEntries(
+                Object.entries(msg).filter(([, v]) => v !== undefined)
+              ) as PartialStoredMessage;
+              const merged = {...(existing || {}), ...incoming};
+              // Preserve non-null fields from existing record
+              if(existing?.mid && !msg.mid) merged.mid = existing.mid;
+              if(existing?.twebPeerId && !msg.twebPeerId) merged.twebPeerId = existing.twebPeerId;
+              if(existing?.isOutgoing !== undefined && msg.isOutgoing === undefined) merged.isOutgoing = existing.isOutgoing;
+              if(existing?.editedAt && !msg.editedAt) merged.editedAt = existing.editedAt;
+              store.put(merged, getReq.result);
+            };
+          } else {
           // Insert new. Only INSERTs grow the row count — upsert-updates can
           // never push a conversation over the cap, so pruning is scheduled
           // only on this path, keeping zero work on the update path.
-          const addReq = store.add(msg);
-          addReq.onsuccess = () => {
-            if(msg.conversationId) {
-              this.pruneConversationInTx(store, msg.conversationId);
-            }
-          };
+            const addReq = store.add(msg);
+            addReq.onsuccess = () => {
+              if(msg.conversationId) {
+                this.pruneConversationInTx(store, msg.conversationId);
+              }
+            };
+          }
+        };
+      };
+
+      if(!msg.conversationId) { write(); return; }
+      const tombReq = tx.objectStore(TOMBSTONE_STORE).get(msg.conversationId);
+      tombReq.onsuccess = () => {
+        const tomb = tombReq.result as TombstoneRecord | undefined;
+        const dead = !!tomb && tomb.deletedAt > 0 && (
+          (typeof msg.timestamp === 'number' && msg.timestamp <= tomb.deletedAt) ||
+          (!!msg.eventId && !!tomb.eventIds?.includes(msg.eventId))
+        );
+        if(dead) {
+          refused = true;
+          // This instance's cache was stale: refresh it from the durable row.
+          this.setTombstoneCache(msg.conversationId!, tomb!.deletedAt, tomb!.eventIds);
+          return;
         }
+        write();
       };
     });
   }

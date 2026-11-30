@@ -1608,7 +1608,7 @@ export class GroupAPI {
       try {
         const deletedAt = await getMessageStore().getTombstone(`group:${payload.groupId}`);
         const ts = typeof rumor.created_at === 'number' ? rumor.created_at : Math.floor(Date.now() / 1000);
-        if(deletedAt > 0 && ts <= deletedAt) {
+        if(await getMessageStore().isTombstoned(`group:${payload.groupId}`, rumor.id, ts)) {
           this.log('[GroupAPI] dropping tombstoned control message', payload.type, payload.groupId.slice(0, 8), {ts, deletedAt});
           return;
         }
