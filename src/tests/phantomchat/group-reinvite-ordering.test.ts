@@ -21,9 +21,14 @@ const GROUP_ID = 'abcdef0123456789abcdef0123456789';
 const tombstones = vi.hoisted(() => new Map<string, number>());
 const mockMsgStore = vi.hoisted(() => ({
   getTombstone: vi.fn(async(convId: string) => tombstones.get(convId) ?? 0),
+  isTombstoned: vi.fn(async(convId: string, _id: string, ts: number) => {
+    const at = tombstones.get(convId) ?? 0;
+    return at > 0 && ts <= at;
+  }),
   setTombstone: vi.fn(async(convId: string, at: number) => { tombstones.set(convId, at); }),
   clearTombstone: vi.fn(async(convId: string) => { tombstones.delete(convId); }),
   deleteMessages: vi.fn(async() => {}),
+  getConversationEventIds: vi.fn(async() => [] as string[]),
   getMessages: vi.fn(async(): Promise<any[]> => []),
   getByMid: vi.fn(async(): Promise<any> => null),
   getByEventId: vi.fn(async(): Promise<any> => null),

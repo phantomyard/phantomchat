@@ -34,6 +34,10 @@ function buildStoreMock() {
   return {
     getMessageStore: () => ({
       getTombstone,
+      isTombstoned: async(conv: string, _id: string, ts: number) => {
+        const d = await getTombstone(conv);
+        return d > 0 && ts <= d;
+      },
       saveMessage,
       getByEventId: vi.fn().mockResolvedValue(undefined),
       getAllConversationIds: vi.fn().mockResolvedValue([]),

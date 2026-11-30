@@ -261,6 +261,24 @@ export async function handleRelayMessage(
     return {action: 'skipped', reason: 'created_at_out_of_window'};
   }
 
+  // 0a. Block gate — FIRST, before any handler can act on the event. A sender
+  //     the principal blocked or DELETED as a contact (isContactDeleted: the
+  //     durable delete row, cleared only by a deliberate re-add) is dropped
+  //     here: DMs, group invites, group messages, phantom group requests,
+  //     Local tools and voice-model traffic alike. Local phantoms get no pass
+  //     either — deleting one means it is gone. My own devices are never
+  //     blocked. A lookup error is logged and fails open (losing every message
+  //     on a broken IndexedDB is worse), but the lookups are memory-cached.
+  if(msg.from !== ctx.ownId) {
+    let blocked = false;
+    try {
+      blocked = await getMessageRequestStore().isBlocked(msg.from);
+    } catch(err) {
+      ctx.log.warn('[ChatAPI] block gate lookup failed:', err);
+    }
+    if(blocked) return {action: 'skipped', reason: 'blocked'};
+  }
+
   if(isVoiceModelsRumor(msg.tags)) {
     if(msg.from !== ctx.ownId) handleVoiceModelsRumor(msg);
     return {action: 'skipped', reason: 'voice_models_control'};
@@ -363,12 +381,8 @@ export async function handleRelayMessage(
     return {action: 'edited', originalAppMessageId: editMarker.originalAppMessageId};
   }
 
-  // 2. Check if sender is blocked
+  // 2. (Blocked and deleted senders were already dropped by the 0a gate.)
   const requestStore = getMessageRequestStore();
-  const isBlocked = await requestStore.isBlocked(msg.from).catch(() => false);
-  if(isBlocked) {
-    return {action: 'skipped', reason: 'blocked'};
-  }
 
   // 2b. Sender gate (sender-gate.ts): only contacts, my own devices and this
   // PC's local phantoms may open or continue a 1:1 chat, or create a group
@@ -447,7 +461,7 @@ export async function handleRelayMessage(
     const store = getMessageStore();
     const conversationId = store.getConversationId(ctx.ownId, msg.from);
     const deletedAt = await store.getTombstone(conversationId);
-    if(deletedAt > 0 && msg.timestamp <= deletedAt) {
+    if(await store.isTombstoned(conversationId, msg.id, msg.timestamp)) {
       return {action: 'skipped', reason: 'tombstoned'};
     }
     // Strictly-newer message on a tombstoned conversation = Signal-style

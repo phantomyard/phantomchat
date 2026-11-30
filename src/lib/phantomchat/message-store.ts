@@ -141,6 +141,12 @@ const STORE_NAME = 'messages';
 export const MESSAGE_CAP_PER_CHAT = Infinity;
 const CURSOR_STORE = 'read-cursors';
 const TOMBSTONE_STORE = 'conversation-tombstones';
+/**
+ * Max event ids remembered per deleted conversation. A replay of one of these
+ * ids is dropped whatever `created_at` it carries, so a sender whose clock ran
+ * ahead cannot push deleted history back past the watermark.
+ */
+export const TOMBSTONE_EVENT_CAP = 5000;
 /** One-shot data migrations, keyed by name. See `migrateLegacyGroupConversationKeys`. */
 export const MIGRATION_STORE = 'migrations';
 const DEFAULT_LIMIT = 50;
@@ -172,6 +178,22 @@ export const GROUP_KEY_MIGRATION = 'group-207-canonical-key-v1';
 export const GROUP_KEY_MIGRATION_COHORT = `${GROUP_KEY_MIGRATION}:cohort`;
 export const GROUP_KEY_MIGRATION_DONE = `${GROUP_KEY_MIGRATION}:done`;
 export const GROUP_KEY_MIGRATION_CEILING = `${GROUP_KEY_MIGRATION}:ceiling`;
+
+/** A conversation-tombstones row. `eventIds` (optional, capped) arrived with
+ * the brutal-delete fix; older rows only carry the watermark. */
+interface TombstoneRecord {
+  conversationId: string;
+  deletedAt: number;
+  eventIds?: string[];
+}
+
+/** Union of remembered deleted event ids, newest last, capped. */
+function mergeTombstoneEventIds(existing: string[] | undefined, added: string[] | undefined): string[] {
+  const merged = new Set<string>(existing ?? []);
+  for(const id of added ?? []) if(id) merged.add(id);
+  const all = [...merged];
+  return all.length > TOMBSTONE_EVENT_CAP ? all.slice(all.length - TOMBSTONE_EVENT_CAP) : all;
+}
 
 // ─── Singleton ─────────────────────────────────────────────────────
 
@@ -220,6 +242,16 @@ export class MessageStore {
   // the "delete boomerang" suppression never goes stale (mirrors the
   // message-requests block cache; listener activated on the READ path).
   private tombstoneCache = new Map<string, number>();
+  /** conversationId → event ids that were in it when it was deleted. */
+  private tombstoneEventCache = new Map<string, Set<string>>();
+  /**
+   * Deleted conversations whose pre-watermark rows were already purged. A
+   * read of a tombstoned conversation purges first (purgeTombstoned), so a row
+   * that slipped in around a delete can never surface; this set keeps that
+   * to one IndexedDB pass per conversation until something could have written
+   * an old row again.
+   */
+  private tombstonePurged = new Set<string>();
   /**
    * In-memory mirror of the read-cursors store (#218). The incoming-message
    * hot path must ask "was this mid already read on another device?" WITHOUT
@@ -239,10 +271,16 @@ export class MessageStore {
           // Lives for the page lifetime; closed in destroy() (logout/cleanup).
           this.tsChannel = new BroadcastChannel('phantomchat-tombstones');
           this.tsChannel.onmessage = (e) => {
-            const d = e.data as {conversationId?: string; deletedAt?: number};
+            const d = e.data as {conversationId?: string; deletedAt?: number; eventIds?: string[]};
             if(typeof d?.conversationId !== 'string' || typeof d.deletedAt !== 'number') return;
-            if(d.deletedAt === 0) this.tombstoneCache.delete(d.conversationId); // cross-tab clear
-            else this.tombstoneCache.set(d.conversationId, Math.max(this.tombstoneCache.get(d.conversationId) ?? 0, d.deletedAt));
+            this.tombstonePurged.delete(d.conversationId);
+            if(d.deletedAt === 0) { // cross-tab clear
+              this.tombstoneCache.delete(d.conversationId);
+              this.tombstoneEventCache.delete(d.conversationId);
+              return;
+            }
+            this.tombstoneCache.set(d.conversationId, Math.max(this.tombstoneCache.get(d.conversationId) ?? 0, d.deletedAt));
+            if(Array.isArray(d.eventIds)) this.tombstoneEventCache.set(d.conversationId, new Set(d.eventIds));
           };
         } catch{
           this.tsChannel = null;
@@ -280,10 +318,12 @@ export class MessageStore {
 
   /** Update the tombstone cache after a local write and tell other tabs.
    *  Monotonic: the watermark only ever moves forward. */
-  private setTombstoneCache(conversationId: string, deletedAt: number): void {
+  private setTombstoneCache(conversationId: string, deletedAt: number, eventIds?: string[]): void {
     const next = Math.max(this.tombstoneCache.get(conversationId) ?? 0, deletedAt);
     this.tombstoneCache.set(conversationId, next);
-    this.getTsChannel()?.postMessage({conversationId, deletedAt: next});
+    if(eventIds) this.tombstoneEventCache.set(conversationId, new Set(eventIds));
+    this.tombstonePurged.delete(conversationId);
+    this.getTsChannel()?.postMessage({conversationId, deletedAt: next, ...(eventIds ? {eventIds} : {})});
   }
 
   /**
@@ -404,11 +444,11 @@ export class MessageStore {
     // path (chat-api-receive) applies the same gate earlier to also suppress
     // the UI dispatch; this store-level gate guarantees no write path (backfill,
     // sync, group) can silently re-hydrate a tombstoned conversation.
-    if(msg.conversationId && typeof msg.timestamp === 'number') {
-      const deletedAt = await this.getTombstone(msg.conversationId);
-      if(deletedAt > 0 && msg.timestamp <= deletedAt) {
-        return;
-      }
+    // A replay of an event id that was in the conversation when it was
+    // deleted is dropped too, whatever `created_at` it carries (sender clock
+    // ahead of ours must not push deleted history back in).
+    if(msg.conversationId && await this.isTombstoned(msg.conversationId, msg.eventId, msg.timestamp)) {
+      return;
     }
 
     const db = await this.getDB();
@@ -416,8 +456,17 @@ export class MessageStore {
     // review): if the prune step fails, the transaction aborts and the insert
     // rolls back with it — the store can never persist a row that breaches the
     // cap invariant, and readers never observe an over-cap conversation.
+    let refused = false;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
+      // TOMBSTONE_STORE is in scope so the tombstone is re-read INSIDE the
+      // write transaction. IndexedDB serialises overlapping readwrite
+      // transactions across every connection (tabs included), so a delete
+      // either committed before this check (we refuse) or after this write
+      // (its wipe removes the row). The pre-check above is a cache fast path
+      // only; this is the gate. Without it, a write that passed the cached
+      // check before another tab's delete committed after that tab had
+      // already purged, and the deleted row came back (PR #520 review, Kai).
+      const tx = db.transaction([STORE_NAME, TOMBSTONE_STORE], 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const index = store.index('eventId');
 
@@ -426,53 +475,78 @@ export class MessageStore {
       // event must remain retryable. marking in onsuccess (pre-commit) creates
       // a silent drop on retry — see review #113 by Kai.
       tx.oncomplete = () => {
+        if(refused) { resolve(); return; }
         this.markSeen(msg.eventId);
+        // A delete that landed while this write was in flight: the row may be
+        // pre-watermark history. The next read purges it (purgeTombstoned).
+        if(msg.conversationId && (this.tombstoneCache.get(msg.conversationId) ?? 0) > 0) {
+          this.tombstonePurged.delete(msg.conversationId);
+        }
         resolve();
       };
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
 
+      const write = () => {
       // Check if exists
-      const getReq = index.getKey(msg.eventId);
-      getReq.onsuccess = () => {
-        if(getReq.result !== undefined) {
+        const getReq = index.getKey(msg.eventId);
+        getReq.onsuccess = () => {
+          if(getReq.result !== undefined) {
           // Update existing — MERGE fields to preserve mid/twebPeerId/isOutgoing
           // that may have been set by a parallel save (send bridge vs ChatAPI race)
-          const readReq = store.get(getReq.result);
-          readReq.onsuccess = () => {
-            const existing = readReq.result as StoredMessage | undefined;
-            // A spread copies EXPLICITLY-undefined keys over the existing value,
-            // so a partial writer that carries `senderPubkey: undefined` (e.g. a
-            // device-sync row pulled from another device, where the field is
-            // typed required but is wire data and absent on legacy rows) blanks
-            // the sender of a row we already had. That loss is invisible until
-            // the next reload: getGroupHistory can then emit no `from_id`, and
-            // tweb's saveMessages falls back to `fromId = peerId` — the CHAT —
-            // so the bubble renders the group's own title and avatar as the
-            // sender. Strip undefined keys so an OMITTED field always falls back
-            // to the existing row and can never erase it.
-            const incoming = Object.fromEntries(
-              Object.entries(msg).filter(([, v]) => v !== undefined)
-            ) as PartialStoredMessage;
-            const merged = {...(existing || {}), ...incoming};
-            // Preserve non-null fields from existing record
-            if(existing?.mid && !msg.mid) merged.mid = existing.mid;
-            if(existing?.twebPeerId && !msg.twebPeerId) merged.twebPeerId = existing.twebPeerId;
-            if(existing?.isOutgoing !== undefined && msg.isOutgoing === undefined) merged.isOutgoing = existing.isOutgoing;
-            if(existing?.editedAt && !msg.editedAt) merged.editedAt = existing.editedAt;
-            store.put(merged, getReq.result);
-          };
-        } else {
+            const readReq = store.get(getReq.result);
+            readReq.onsuccess = () => {
+              const existing = readReq.result as StoredMessage | undefined;
+              // A spread copies EXPLICITLY-undefined keys over the existing value,
+              // so a partial writer that carries `senderPubkey: undefined` (e.g. a
+              // device-sync row pulled from another device, where the field is
+              // typed required but is wire data and absent on legacy rows) blanks
+              // the sender of a row we already had. That loss is invisible until
+              // the next reload: getGroupHistory can then emit no `from_id`, and
+              // tweb's saveMessages falls back to `fromId = peerId` — the CHAT —
+              // so the bubble renders the group's own title and avatar as the
+              // sender. Strip undefined keys so an OMITTED field always falls back
+              // to the existing row and can never erase it.
+              const incoming = Object.fromEntries(
+                Object.entries(msg).filter(([, v]) => v !== undefined)
+              ) as PartialStoredMessage;
+              const merged = {...(existing || {}), ...incoming};
+              // Preserve non-null fields from existing record
+              if(existing?.mid && !msg.mid) merged.mid = existing.mid;
+              if(existing?.twebPeerId && !msg.twebPeerId) merged.twebPeerId = existing.twebPeerId;
+              if(existing?.isOutgoing !== undefined && msg.isOutgoing === undefined) merged.isOutgoing = existing.isOutgoing;
+              if(existing?.editedAt && !msg.editedAt) merged.editedAt = existing.editedAt;
+              store.put(merged, getReq.result);
+            };
+          } else {
           // Insert new. Only INSERTs grow the row count — upsert-updates can
           // never push a conversation over the cap, so pruning is scheduled
           // only on this path, keeping zero work on the update path.
-          const addReq = store.add(msg);
-          addReq.onsuccess = () => {
-            if(msg.conversationId) {
-              this.pruneConversationInTx(store, msg.conversationId);
-            }
-          };
+            const addReq = store.add(msg);
+            addReq.onsuccess = () => {
+              if(msg.conversationId) {
+                this.pruneConversationInTx(store, msg.conversationId);
+              }
+            };
+          }
+        };
+      };
+
+      if(!msg.conversationId) { write(); return; }
+      const tombReq = tx.objectStore(TOMBSTONE_STORE).get(msg.conversationId);
+      tombReq.onsuccess = () => {
+        const tomb = tombReq.result as TombstoneRecord | undefined;
+        const dead = !!tomb && tomb.deletedAt > 0 && (
+          (typeof msg.timestamp === 'number' && msg.timestamp <= tomb.deletedAt) ||
+          (!!msg.eventId && !!tomb.eventIds?.includes(msg.eventId))
+        );
+        if(dead) {
+          refused = true;
+          // This instance's cache was stale: refresh it from the durable row.
+          this.setTombstoneCache(msg.conversationId!, tomb!.deletedAt, tomb!.eventIds);
+          return;
         }
+        write();
       };
     });
   }
@@ -526,6 +600,7 @@ export class MessageStore {
    */
   async getMessages(conversationId: string, limit: number = DEFAULT_LIMIT, before?: number): Promise<StoredMessage[]> {
     if(limit <= 0) return [];
+    await this.purgeTombstoned(conversationId);
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
@@ -622,6 +697,7 @@ export class MessageStore {
     offsetId: number = 0,
     addOffset: number = 0
   ): Promise<{messages: StoredMessage[]; total: number; offsetIdOffset: number}> {
+    await this.purgeTombstoned(conversationId);
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
@@ -979,6 +1055,7 @@ export class MessageStore {
    * itself the pagination cursor. Returns the number of rows moved.
    */
   async rekeyConversation(fromConversationId: string, toConversationId: string, pageSize = 1000): Promise<number> {
+    this.tombstonePurged.delete(toConversationId);
     if(!fromConversationId || !toConversationId || fromConversationId === toConversationId) return 0;
     const seen = new Set<string>();
     let before: number | undefined;
@@ -1493,14 +1570,64 @@ export class MessageStore {
     const cached = this.tombstoneCache.get(conversationId);
     if(cached !== undefined) return cached;
     const db = await this.getDB();
-    const deletedAt = await new Promise<number>((resolve, reject) => {
+    const record = await new Promise<TombstoneRecord | undefined>((resolve, reject) => {
       const tx = db.transaction(TOMBSTONE_STORE, 'readonly');
       const req = tx.objectStore(TOMBSTONE_STORE).get(conversationId);
       req.onerror = () => reject(req.error);
-      req.onsuccess = () => resolve((req.result as {deletedAt: number} | undefined)?.deletedAt ?? 0);
+      req.onsuccess = () => resolve(req.result as TombstoneRecord | undefined);
     });
+    const deletedAt = record?.deletedAt ?? 0;
+    // A write (or a cross-tab message) may have filled the cache while we read.
+    if(this.tombstoneCache.has(conversationId)) return this.tombstoneCache.get(conversationId)!;
     this.tombstoneCache.set(conversationId, deletedAt);
+    if(record?.eventIds?.length) this.tombstoneEventCache.set(conversationId, new Set(record.eventIds));
     return deletedAt;
+  }
+
+  /**
+   * THE write/read gate for a deleted conversation: true when a row may never
+   * (re)appear in it. A row is dead when it is at or before the deletion
+   * watermark, or when its event id was in the conversation at delete time.
+   * A genuinely new message (newer, unseen id) is alive and starts a fresh
+   * chat — the principal's rule for "Delete chat".
+   */
+  async isTombstoned(conversationId: string, eventId: string | undefined, timestamp: number | undefined): Promise<boolean> {
+    const deletedAt = await this.getTombstone(conversationId);
+    if(!(deletedAt > 0)) return false;
+    if(typeof timestamp === 'number' && timestamp <= deletedAt) return true;
+    return !!eventId && !!this.tombstoneEventCache.get(conversationId)?.has(eventId);
+  }
+
+  /**
+   * Purge-on-read: drop any row of a deleted conversation that is at or before
+   * its watermark before the conversation is read. saveMessage already refuses
+   * such rows, but a write that passed its gate just before the delete can
+   * commit just after it; this makes the read path the final word, so a
+   * deleted chat cannot reappear in the chat list or in history. One pass per
+   * conversation until something marks it dirty again.
+   */
+  private async purgeTombstoned(conversationId: string): Promise<void> {
+    if(this.tombstonePurged.has(conversationId)) return;
+    const deletedAt = await this.getTombstone(conversationId);
+    if(!(deletedAt > 0)) return;
+    const dead = this.tombstoneEventCache.get(conversationId);
+    const db = await this.getDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+      const req = tx.objectStore(STORE_NAME).index('conversationId').openCursor(IDBKeyRange.only(conversationId));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if(!cursor) return;
+        const row = cursor.value as StoredMessage;
+        if(row.timestamp <= deletedAt || (dead && dead.has(row.eventId))) cursor.delete();
+        cursor.continue();
+      };
+    });
+    // Only mark clean if no newer delete landed during the purge.
+    if((this.tombstoneCache.get(conversationId) ?? 0) === deletedAt) this.tombstonePurged.add(conversationId);
   }
 
   /**
@@ -1511,7 +1638,7 @@ export class MessageStore {
    * message revives the conversation, so old replayed history stays suppressed
    * forever while genuinely new messages still get through.
    */
-  async setTombstone(conversationId: string, deletedAt: number): Promise<void> {
+  async setTombstone(conversationId: string, deletedAt: number, eventIds?: string[]): Promise<void> {
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(TOMBSTONE_STORE, 'readwrite');
@@ -1519,15 +1646,19 @@ export class MessageStore {
       const getReq = store.get(conversationId);
       getReq.onerror = () => reject(getReq.error);
       getReq.onsuccess = () => {
-        const existing = getReq.result as {conversationId: string; deletedAt: number} | undefined;
-        if(existing && existing.deletedAt >= deletedAt) {
-          this.setTombstoneCache(conversationId, existing.deletedAt); // keep cache fresh
+        const existing = getReq.result as TombstoneRecord | undefined;
+        const ids = mergeTombstoneEventIds(existing?.eventIds, eventIds);
+        const grows = !!eventIds?.length && ids.length !== (existing?.eventIds?.length ?? 0);
+        if(existing && existing.deletedAt >= deletedAt && !grows) {
+          this.setTombstoneCache(conversationId, existing.deletedAt, existing.eventIds); // keep cache fresh
           resolve();
           return;
         }
-        const putReq = store.put({conversationId, deletedAt});
+        const next: TombstoneRecord = {conversationId, deletedAt: Math.max(existing?.deletedAt ?? 0, deletedAt)};
+        if(ids.length) next.eventIds = ids;
+        const putReq = store.put(next);
         putReq.onerror = () => reject(putReq.error);
-        putReq.onsuccess = () => { this.setTombstoneCache(conversationId, deletedAt); resolve(); };
+        putReq.onsuccess = () => { this.setTombstoneCache(conversationId, next.deletedAt, next.eventIds); resolve(); };
       };
     });
   }
@@ -1564,6 +1695,8 @@ export class MessageStore {
       req.onerror = () => reject(req.error);
       req.onsuccess = () => {
         this.tombstoneCache.delete(conversationId);
+        this.tombstoneEventCache.delete(conversationId);
+        this.tombstonePurged.delete(conversationId);
         this.getTsChannel()?.postMessage({conversationId, deletedAt: 0}); // cross-tab clear
         resolve();
       };
@@ -1622,6 +1755,8 @@ export class MessageStore {
     this.tsChannel = null;
     this.tsChannelInit = false;
     this.tombstoneCache.clear();
+    this.tombstoneEventCache.clear();
+    this.tombstonePurged.clear();
     this.readCursorCache.clear();
     this.seenEventIds.clear();
     _instance = null;

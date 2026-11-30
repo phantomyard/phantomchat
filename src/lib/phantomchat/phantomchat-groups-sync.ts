@@ -1033,8 +1033,11 @@ export async function handleGroupIncoming(
   // group, matching Signal-style delete semantics. The store-level gate in
   // saveMessage is the backstop.
   try {
+    // isTombstoned, not a bare watermark compare: a replayed event id that
+    // was in the group when it was deleted is dead whatever created_at the
+    // sender's clock stamped on it (PR #520 review, Kai).
     const deletedAt = await store.getTombstone(`group:${groupId}`);
-    if(deletedAt > 0 && timestampSec <= deletedAt) {
+    if(await store.isTombstoned(`group:${groupId}`, rumor.id, timestampSec)) {
       console.log(LOG_PREFIX, 'rx: dropping tombstoned group rumor', {
         groupId: groupId.slice(0, 8),
         timestampSec,

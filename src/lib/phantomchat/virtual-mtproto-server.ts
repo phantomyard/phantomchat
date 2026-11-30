@@ -16,7 +16,7 @@ import {loadCachedPeerProfile, refreshPeerProfileFromRelays} from './peer-profil
 import type {NostrBotCommand} from './nostr-profile';
 import {buildPhantomChatMedia, healStoredFileRow, storedRowMedia, waveformToBase64} from './phantomchat-media-shape';
 import type {HealedFileRow, PhantomChatFileMetadata} from './phantomchat-media-shape';
-import {getPubkey, getMapping, removeMapping, recordDeletedPeer} from './virtual-peers-db';
+import {getPubkey, getMapping, removeMapping, recordDeletedPeer, isContactDeleted} from './virtual-peers-db';
 import {swallowHandler} from './log-swallow';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import {isGroupPeer} from './group-types';
@@ -948,6 +948,9 @@ export class PhantomChatMTProtoServer {
 
           // Skip self:self conversations — the user is not their own chat.
           if(peerPubkey === this.ownPubkey) continue;
+
+          // A deleted contact has no chat, ever, until it is re-added.
+          if(await isContactDeleted(peerPubkey)) continue;
 
           // #236: the newest row by timestamp is not always a real message —
           // the `contact-init-<pubkey>` dialog seed carries fresh-Date.now()
@@ -1910,23 +1913,25 @@ export class PhantomChatMTProtoServer {
         const peerId = extractPeerId(input) ?? (typeof input?.user_id !== 'undefined' ? Number(input.user_id) : null);
         if(peerId === null || peerId <= 0) continue;
 
-        const pubkey = await this.cachedGetPubkey(Math.abs(peerId));
+        const pubkey = await this.cachedGetPubkey(Math.abs(peerId)) ??
+          await this.findOrphanPeerPubkey(Math.abs(peerId));
         if(!pubkey) {
           console.warn(LOG_PREFIX, 'deleteContacts: no pubkey for peerId', peerId);
           continue;
         }
 
         const conversationId = store.getConversationId(this.ownPubkey, pubkey);
-        await store.deleteMessages(conversationId);
-        await store.setTombstone(conversationId, now);
-        // Remove the peer from virtual-peers-db too. Tombstones only gate
-        // MESSAGE replays; the Contacts tab re-enumerates people straight from
-        // getAllMappings(), so without this the deleted contact reappears on
-        // every reload (delete-boomerang). removeMapping closes that door.
-        // #173: also log the delete as a positive durable fact, so it survives
-        // a wiped watermark and can always be re-published to the CRDT.
+        // Block + tombstone FIRST (the final word), then wipe. #173: the
+        // durable delete row is the contact block (isContactDeleted) and is
+        // what contacts-sync publishes to my other devices.
+        await recordDeletedPeer(pubkey, now);
+        const eventIds = (await store.getConversationEventIds(conversationId).catch((): string[] => [])).filter(Boolean);
+        await store.setTombstone(conversationId, now, eventIds);
+        await store.deleteMessages(conversationId).catch((err) =>
+          console.warn(LOG_PREFIX, 'deleteContacts: wipe failed; purge-on-read will finish it', err));
+        // Remove the peer from virtual-peers-db too: the Contacts tab
+        // re-enumerates people straight from getAllMappings().
         try {
-          await recordDeletedPeer(pubkey, now);
           await removeMapping(pubkey);
         } catch(err) {
           console.warn(LOG_PREFIX, 'deleteContacts: removeMapping failed', err);
@@ -3291,34 +3296,71 @@ export class PhantomChatMTProtoServer {
       return buildResponse();
     }
 
-    try {
-      const store = getMessageStore();
-      let convId: string | null = null;
+    // A delete is final (principal's rule): the tombstone is written FIRST and
+    // is what makes the chat disappear — saveMessage refuses, and the read
+    // path purges, every row at or before it, so a write racing the wipe can
+    // no longer bring the chat back. If the tombstone cannot be written,
+    // FAIL LOUD (throw): a delete must never report success while the chat
+    // can still come back.
+    const store = getMessageStore();
+    let convId: string | null = null;
 
-      if(peerId < 0) {
-        const {getGroupStore} = await import('./group-store');
-        const group = await getGroupStore().getByPeerId(peerId);
-        if(group) convId = `group:${group.groupId}`;
-      } else if(this.ownPubkey) {
-        const pubkey = await this.cachedGetPubkey(Math.abs(peerId));
-        if(pubkey) convId = store.getConversationId(this.ownPubkey, pubkey);
-      }
-
-      if(convId) {
-        await store.deleteMessages(convId);
-        // Record the deletion watermark so relay-replayed gift-wraps (24h TTL)
-        // don't re-hydrate the conversation on the next reconnect. Strictly-newer
-        // messages still revive it (timestamp-gated; see MessageStore.setTombstone).
-        await store.setTombstone(convId, Math.floor(Date.now() / 1000));
-        console.log(LOG_PREFIX, method, 'wiped + tombstoned conversation', convId);
-      } else {
-        console.warn(LOG_PREFIX, method, 'could not resolve conversationId for peerId', peerId);
-      }
-    } catch(err) {
-      console.warn(LOG_PREFIX, method, 'error:', err);
+    if(peerId < 0) {
+      const {getGroupStore} = await import('./group-store');
+      const group = await getGroupStore().getByPeerId(peerId);
+      if(group) convId = `group:${group.groupId}`;
+    } else if(this.ownPubkey) {
+      const pubkey = await this.cachedGetPubkey(Math.abs(peerId)) ??
+        await this.findOrphanPeerPubkey(Math.abs(peerId));
+      if(pubkey) convId = store.getConversationId(this.ownPubkey, pubkey);
     }
 
+    if(!convId) {
+      // Nothing of this peer is in the store (a group GroupAPI already tore
+      // down, or a dialog only tweb's own cache still holds): there is nothing
+      // that could bring it back, so let tweb drop its cached dialog.
+      console.warn(LOG_PREFIX, method, 'no stored conversation for peerId', peerId);
+      return buildResponse();
+    }
+
+    let eventIds: string[] = [];
+    try {
+      eventIds = (await store.getConversationEventIds(convId)).filter(Boolean);
+    } catch(err) {
+      console.warn(LOG_PREFIX, method, 'could not list event ids (watermark still applies):', err);
+    }
+    await store.setTombstone(convId, Math.floor(Date.now() / 1000), eventIds);
+    try {
+      await store.deleteMessages(convId);
+    } catch(err) {
+      // Invisible already (purge-on-read); the next read finishes the wipe.
+      console.warn(LOG_PREFIX, method, 'wipe failed; purge-on-read will finish it:', err);
+    }
+    console.log(LOG_PREFIX, method, 'tombstoned + wiped conversation', convId);
+
     return buildResponse();
+  }
+
+  /**
+   * A 1:1 conversation can be on screen with no mapping row (a contact deleted
+   * on another device, a phantom whose mapping re-creation was suppressed):
+   * getDialogs derives its peerId by hashing the pubkey, so recover the pubkey
+   * the same way. Without this, Delete chat silently did nothing and the chat
+   * "bounced back".
+   */
+  private async findOrphanPeerPubkey(absPeerId: number): Promise<string | null> {
+    if(!this.ownPubkey) return null;
+    const conversationIds = await getMessageStore().getAllConversationIds();
+    for(const convId of conversationIds) {
+      if(!isOneToOneConvId(convId)) continue;
+      const [a, b] = convId.split(':');
+      const peer = a === this.ownPubkey ? b : b === this.ownPubkey ? a : null;
+      if(!peer || peer === this.ownPubkey) continue;
+      try {
+        if(await this.mapper.mapPubkey(peer) === absPeerId) return peer;
+      } catch{ /* malformed conversation id */ }
+    }
+    return null;
   }
 
   private async readHistory(params: any): Promise<any> {

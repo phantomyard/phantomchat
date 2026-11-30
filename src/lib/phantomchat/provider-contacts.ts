@@ -229,6 +229,13 @@ export async function deleteP2PContact(
   chatAPI: {deleteConversation(pubkey: string): Promise<unknown>},
   call: BridgeCall | undefined
 ): Promise<void> {
+  // Block FIRST (principal's rule: a delete is final). Whatever fails after
+  // this — a Local tools revoke, a Provider persona that will not go — the
+  // contact is already blocked on every inbound path and contacts-sync carries
+  // the delete to my other devices; the failure is still thrown, and
+  // sweepDeletedContactLeftovers retries the local cleanup.
+  const {recordDeletedPeer} = await import('./virtual-peers-db');
+  await recordDeletedPeer(pubkey, Math.floor(Date.now() / 1000));
   await forgetContact(pubkey, call);
   await chatAPI.deleteConversation(pubkey);
 }

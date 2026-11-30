@@ -21,7 +21,8 @@ vi.mock('@lib/phantomchat/phantomchat-bridge', () => ({
 // isKnownContact falls through to the cached request-status check.
 const hasStoredMapping = vi.fn().mockResolvedValue(false);
 vi.mock('@lib/phantomchat/virtual-peers-db', () => ({
-  hasStoredMapping: (pk: string) => hasStoredMapping(pk)
+  hasStoredMapping: (pk: string) => hasStoredMapping(pk),
+  isContactDeleted: async() => false
 }));
 
 import {MessageRequestStore} from '@lib/phantomchat/message-requests';
