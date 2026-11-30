@@ -1,11 +1,12 @@
 /**
- * Local tools control in a Phantom or Provider contact's Edit pane.
+ * Local tools in a Phantom or Provider contact's Edit pane.
  *
- * Adding the contact in the desktop app granted local tools with no prompt;
- * the switch here is how it is turned off. While it is off, a small warning
- * chip says "Local access not allowed" and its Enable turns it back on
- * directly, also with no dialog. Main's local-access.json stays the truth:
- * `setLocalTools` asks main and the switch shows what main ended up with.
+ * Adding the contact in the desktop app grants local tools with no prompt,
+ * and there is no switch to turn them off. A contact main has no grant for
+ * (one added before local tools were always on) shows a small warning chip,
+ * "Local access not allowed", whose Enable grants it directly, with no
+ * dialog. Main's local-access.json stays the truth: `setLocalTools` asks
+ * main and the chip shows what main ended up with.
  */
 import {i18n} from '@lib/langPack';
 
@@ -32,16 +33,11 @@ export function createLocalAccessChip(): LocalAccessChip {
   return {container, enable};
 }
 
-/** The parts of a CheckboxField this needs. */
-export interface LocalAccessSwitch {
-  checked: boolean;
-  input: HTMLInputElement;
-}
-
 export interface LocalAccessControlOptions {
-  field: LocalAccessSwitch;
   chip: LocalAccessChip;
-  /** Ask main for the switch; resolves to the state main ended up with. */
+  /** What main's list says now; the chip shows only while this is false. */
+  on: boolean;
+  /** Ask main to turn it on; resolves to the state main ended up with. */
   setLocalTools(wanted: boolean): Promise<boolean>;
   /** Mirror the result to contact prefs, for a rollback to an older build. */
   mirror?(on: boolean): Promise<unknown> | undefined;
@@ -49,28 +45,27 @@ export interface LocalAccessControlOptions {
 }
 
 /**
- * Wire the switch and the chip to one apply path. Returns `apply` so tests
- * (and callers) can drive it without a DOM event.
+ * Wire the chip's Enable to one apply path. Returns `apply` so tests (and
+ * callers) can drive it without a DOM event.
  */
-export function bindLocalAccessControl(opts: LocalAccessControlOptions): {apply(wanted: boolean): Promise<void>} {
-  const {field, chip} = opts;
+export function bindLocalAccessControl(opts: LocalAccessControlOptions): {apply(): Promise<void>} {
+  const {chip} = opts;
+  let on = opts.on;
   const sync = () => {
-    chip.container.style.display = field.checked ? 'none' : 'flex';
+    chip.container.style.display = on ? 'none' : 'flex';
   };
   let busy = false;
-  const apply = async(wanted: boolean) => {
+  const apply = async() => {
     if(busy) return;
     busy = true;
     chip.enable.disabled = true;
     try {
-      const on = await opts.setLocalTools(wanted);
-      field.checked = on;
+      on = await opts.setLocalTools(true);
       sync();
       // Main already holds the result; a mirror that cannot write must not
-      // flip the switch back to a state main is not in.
+      // put the chip back.
       await opts.mirror?.(on)?.catch((err) => console.warn('[PhantomChat] Local tools mirror not saved', err));
     } catch(err) {
-      field.checked = !wanted;
       sync();
       opts.onError?.(err);
     } finally {
@@ -78,12 +73,7 @@ export function bindLocalAccessControl(opts: LocalAccessControlOptions): {apply(
       chip.enable.disabled = false;
     }
   };
-  field.input.addEventListener('change', (e) => {
-    // The CheckboxField setter fires a synthetic change; only a click applies.
-    if(!e.isTrusted) return;
-    void apply(field.checked);
-  });
-  chip.enable.addEventListener('click', () => void apply(true));
+  chip.enable.addEventListener('click', () => void apply());
   sync();
   return {apply};
 }

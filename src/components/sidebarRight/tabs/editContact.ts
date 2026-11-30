@@ -28,7 +28,6 @@ export default class AppEditContactTab extends SliderSuperTab {
   private nameInputField: InputField;
   private editPeer: EditPeer;
   private sharePhoneCheckboxField: CheckboxField;
-  private localToolsCheckboxField?: CheckboxField;
   private contactPubkey: string | null = null;
   public peerId: PeerId;
   /**
@@ -110,19 +109,16 @@ export default class AppEditContactTab extends SliderSuperTab {
       inputWrapper.append(this.nameInputField.container);
       if(isProvider) this.nameInputField.container.setAttribute('data-readonly', '1');
       inputFields.push(this.nameInputField);
-      // Phantom and Provider: the switch is main's Local tools gate (phantombot
-      // #747), so it only exists in a desktop build that has it, and main's
-      // list is the truth. Adding the contact turned it on; this switch is
-      // how it is turned off (and back on, with no dialog).
+      // Phantom and Provider: main's Local tools gate (phantombot #747) only
+      // exists in a desktop build, and main's list is the truth. Adding the
+      // contact turned it on and there is no off switch; a contact main has
+      // no grant for gets the warning chip with Enable, below.
       const localToolsMod = prefsMod.kindSupportsLocalTools(contactKind) ? await import('@lib/phantomchat/local-tools') : undefined;
       const localToolsApi = localToolsMod?.getLocalToolsApi();
       const offerLocalTools = !!contactPubkey && !!localToolsApi;
       const localToolsOn = offerLocalTools ?
         (await localToolsApi.enabled().catch((): string[] => [])).includes(contactPubkey) :
         false;
-      this.localToolsCheckboxField = offerLocalTools ?
-        new CheckboxField({text: 'ContactLocalTools', checked: localToolsOn}) :
-        undefined;
 
       // Provider: Provider, Model and the gated Voice ID, under ONE Save. It
       // goes below the name; Notifications and Delete Contact stay last.
@@ -196,16 +192,14 @@ export default class AppEditContactTab extends SliderSuperTab {
 
         section.content.append(div, inputWrapper);
 
-        if(this.localToolsCheckboxField) {
-          // Saved on toggle, like Notifications: the Save button only tracks
-          // the text fields.
-          const field = this.localToolsCheckboxField;
+        if(offerLocalTools && !localToolsOn) {
+          // Only a contact with no grant gets anything here: the warning chip,
+          // whose Enable grants it with no dialog.
           const pubkey = this.contactPubkey;
-          // While the switch is off a warning chip shows, with Enable.
           const chip = createLocalAccessChip();
           bindLocalAccessControl({
-            field,
             chip,
+            on: false,
             setLocalTools: async(wanted) => {
               const user = await this.managers.appUsersManager.getUser(userId).catch((): undefined => undefined);
               const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'This contact';
@@ -218,13 +212,7 @@ export default class AppEditContactTab extends SliderSuperTab {
               toastNew({langPackKey: 'Error.AnError'});
             }
           });
-          const localToolsRow = new Row({
-            checkboxField: this.localToolsCheckboxField,
-            withCheckboxSubtitle: true,
-            listenerSetter: this.listenerSetter
-          });
-          localToolsRow.container.setAttribute('data-testid', 'edit-contact-local-tools');
-          section.content.append(localToolsRow.container, chip.container);
+          section.content.append(chip.container);
         }
 
         notificationsRow = new Row({
