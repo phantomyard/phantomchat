@@ -1716,22 +1716,25 @@ export class ChatAPI {
       this.log.warn('[ChatAPI] failed to collect event IDs for deletion:', err);
     }
 
-    // Level 1: Local deletion — remove all messages from IndexedDB
+    // Level 0: BLOCK + TOMBSTONE FIRST — the final word (principal's rule: a
+    // deleted contact is gone and blocked until deliberately re-added). The
+    // durable delete row is the block (isContactDeleted gates every inbound
+    // path) and the tombstone, with every event id we held, stops replays and
+    // makes the read path purge whatever a racing write leaves behind. Both
+    // are written BEFORE the wipe and both must succeed: a delete that cannot
+    // record them throws instead of pretending.
+    const deletedAt = Math.floor(Date.now() / 1000);
+    const {removeMapping, recordDeletedPeer} = await import('./virtual-peers-db');
+    await recordDeletedPeer(peerPubkey, deletedAt);
+    await store.setTombstone(conversationId, deletedAt, eventIds);
+
+    // Level 1: Local deletion — remove all messages from IndexedDB. Already
+    // invisible (purge-on-read), so a failure here is finished by the next read.
     try {
       await store.deleteMessages(conversationId);
       this.log('[ChatAPI] Level 1: local messages deleted for conversation:', conversationId);
     } catch(err) {
-      this.log.error('[ChatAPI] Level 1 deletion failed:', err);
-    }
-
-    // Level 1b: Tombstone — record the deletion watermark so relay replays of
-    // this conversation's gift-wraps (24h TTL) can't re-hydrate it on the next
-    // reconnect. Strictly-newer messages still revive the chat (see
-    // MessageStore.setTombstone / the receive-path gate).
-    try {
-      await store.setTombstone(conversationId, Math.floor(Date.now() / 1000));
-    } catch(err) {
-      this.log.warn('[ChatAPI] tombstone write failed (non-fatal):', err);
+      this.log.error('[ChatAPI] Level 1 deletion failed (purge-on-read will finish it):', err);
     }
 
     // Level 1c: drop the peer from virtual-peers-db. The tombstone above only
@@ -1743,8 +1746,6 @@ export class ChatAPI {
     // and it is unreadable without an own pubkey), and a delete that exists
     // only as an absence loses every union merge against a stale live entry.
     try {
-      const {removeMapping, recordDeletedPeer} = await import('./virtual-peers-db');
-      await recordDeletedPeer(peerPubkey, Math.floor(Date.now() / 1000));
       await removeMapping(peerPubkey);
     } catch(err) {
       this.log.warn('[ChatAPI] removeMapping failed (non-fatal):', err);

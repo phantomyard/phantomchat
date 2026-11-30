@@ -182,6 +182,22 @@ hot paths that **violate** it. Don't reintroduce the violations below.
    replayed already-read message must not re-bump unread; an own-message echo
    must never dispatch `unreadCount: 1`.
 
+17. **A delete is FINAL — a security rule, not a UX nicety.** Delete chat: the
+   chat and its history never come back (only a genuinely new message, newer
+   and never seen, may start a fresh chat). Delete contact (phantom or human):
+   gone from every list AND blocked — every DM, group invite, group message,
+   phantom group request and Local tools call from it is dropped, local
+   phantoms included, until the principal deliberately re-adds it. Two choke
+   points enforce it and EVERY route must pass through them:
+   `isContactDeleted` (virtual-peers-db; consulted by
+   `MessageRequestStore.isBlocked` and gate 0a at the top of
+   `chat-api-receive.ts`) and `MessageStore.isTombstoned` (the write gate in
+   `saveMessage`, plus purge-on-read in `getMessages`/`getMessagesPage`).
+   Record the block/tombstone FIRST, then wipe; never report a delete as done
+   when the tombstone was not written. Any new path that can feed the chat or
+   contact list, or that acts on an inbound event, gets a case in
+   `src/tests/phantomchat/delete-is-final.test.ts` in the same PR.
+
 ## Settings screens: one design (MUST)
 
 Decision Model and Voice Models were built by two agents, one each, and they came

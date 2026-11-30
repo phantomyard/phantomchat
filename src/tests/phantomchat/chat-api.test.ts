@@ -50,6 +50,13 @@ const messageStoreMocks = {
 vi.mock('@lib/phantomchat/message-store', () => ({
   getMessageStore: () => messageStoreMocks
 }));
+// deleteConversation records the block BEFORE the wipe and fails loud if it
+// cannot; this suite has no IndexedDB, so stub the two writes it makes.
+vi.mock('@lib/phantomchat/virtual-peers-db', async(importOriginal) => ({
+  ...(await importOriginal<typeof import('@lib/phantomchat/virtual-peers-db')>()),
+  recordDeletedPeer: vi.fn(async() => {}),
+  removeMapping: vi.fn(async() => {})
+}));
 
 // Mock rootScope to prevent event dispatch errors
 vi.mock('@lib/rootScope', () => ({

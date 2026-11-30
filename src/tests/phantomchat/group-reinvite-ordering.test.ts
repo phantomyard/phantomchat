@@ -24,6 +24,7 @@ const mockMsgStore = vi.hoisted(() => ({
   setTombstone: vi.fn(async(convId: string, at: number) => { tombstones.set(convId, at); }),
   clearTombstone: vi.fn(async(convId: string) => { tombstones.delete(convId); }),
   deleteMessages: vi.fn(async() => {}),
+  getConversationEventIds: vi.fn(async() => [] as string[]),
   getMessages: vi.fn(async(): Promise<any[]> => []),
   getByMid: vi.fn(async(): Promise<any> => null),
   getByEventId: vi.fn(async(): Promise<any> => null),

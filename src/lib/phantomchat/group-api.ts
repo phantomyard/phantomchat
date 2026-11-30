@@ -1450,8 +1450,11 @@ export class GroupAPI {
       const store = getMessageStore();
       const convId = `group:${groupId}`;
       const now = deletedAtSec ?? Math.floor(Date.now() / 1000);
+      // Tombstone FIRST (with every event id we held), then wipe: a write
+      // racing the wipe is refused or purged on read, never shown.
+      const eventIds = (await store.getConversationEventIds(convId).catch((): string[] => [])).filter(Boolean);
+      await store.setTombstone(convId, now, eventIds);
       await store.deleteMessages(convId);
-      await store.setTombstone(convId, now);
       this.log('[GroupAPI] tombstoned + purged group conversation:', convId, 'at', now);
     } catch(err) {
       this.log.warn('[GroupAPI] tombstoneGroupConversation failed (non-fatal):', err);

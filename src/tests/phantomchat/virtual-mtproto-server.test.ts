@@ -52,12 +52,14 @@ const mockStore = vi.hoisted(() => ({
   setReadCursor: vi.fn(),
   countUnread: vi.fn(),
   getTombstone: vi.fn().mockResolvedValue(0),
-  setTombstone: vi.fn().mockResolvedValue(undefined)
+  setTombstone: vi.fn().mockResolvedValue(undefined),
+  getConversationEventIds: vi.fn().mockResolvedValue([])
 }));
 
 const mockGetPubkey = vi.hoisted(() => vi.fn());
 const mockRemoveMapping = vi.hoisted(() => vi.fn());
 const mockRecordDeletedPeer = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const mockIsContactDeleted = vi.hoisted(() => vi.fn(async(_pk: string) => false));
 
 const mockApplyReadState = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockUnreadForPeer = vi.hoisted(() => vi.fn(() => 1));
@@ -87,6 +89,7 @@ vi.mock('@lib/phantomchat/virtual-peers-db', () => ({
   getAllMappings: vi.fn().mockResolvedValue([]),
   removeMapping: mockRemoveMapping,
   recordDeletedPeer: mockRecordDeletedPeer,
+  isContactDeleted: mockIsContactDeleted,
   updateMappingProfile: vi.fn()
 }));
 
@@ -143,6 +146,7 @@ beforeAll(async() => {
     getAllMappings: vi.fn().mockResolvedValue([]),
     removeMapping: mockRemoveMapping,
     recordDeletedPeer: mockRecordDeletedPeer,
+    isContactDeleted: mockIsContactDeleted,
     updateMappingProfile: vi.fn()
   }));
   vi.doMock('@lib/rootScope', () => ({
@@ -272,6 +276,16 @@ describe('PhantomChatMTProtoServer', () => {
       expect(result.dialogs.length).toBe(1);
       expect(result.messages.length).toBe(1);
       expect(result.users.length).toBe(1);
+    });
+
+    it('never lists a DELETED contact\'s chat, even if rows survive (block choke point)', async() => {
+      mockIsContactDeleted.mockImplementation(async(pk: string) => pk === PEER_PUBKEY);
+      try {
+        const result = await server.handleMethod('messages.getDialogs', {});
+        expect(result.dialogs.length).toBe(0);
+      } finally {
+        mockIsContactDeleted.mockImplementation(async() => false);
+      }
     });
 
     it('dialog has correct shape', async () => {
@@ -1634,7 +1648,25 @@ describe('PhantomChatMTProtoServer', () => {
       expect(result.offset).toBe(0);
       expect(mockStore.deleteMessages).toHaveBeenCalledWith(CONVERSATION_ID);
       // Deletion watermark recorded so relay replays can't boomerang the chat.
-      expect(mockStore.setTombstone).toHaveBeenCalledWith(CONVERSATION_ID, expect.any(Number));
+      expect(mockStore.setTombstone).toHaveBeenCalledWith(CONVERSATION_ID, expect.any(Number), expect.any(Array));
+      // Brutal delete: the tombstone (the final word) lands BEFORE the wipe.
+      expect(mockStore.setTombstone.mock.invocationCallOrder[0]).toBeLessThan(mockStore.deleteMessages.mock.invocationCallOrder[0]);
+    });
+
+    it('resolves an ORPHAN chat (rows, no mapping) by hashing its peer — Delete chat never silently no-ops', async() => {
+      // The bounce-back: a chat on screen whose mapping is gone (contact
+      // deleted elsewhere, mapping re-creation suppressed). getDialogs hashes
+      // the pubkey to a peerId; deleteHistory must resolve it the same way.
+      mockGetPubkey.mockResolvedValueOnce(null);
+      mockStore.getAllConversationIds.mockResolvedValueOnce([CONVERSATION_ID]);
+      await server.handleMethod('messages.deleteHistory', {peer: {user_id: PEER_ID}, max_id: 0});
+      expect(mockStore.setTombstone).toHaveBeenCalledWith(CONVERSATION_ID, expect.any(Number), expect.any(Array));
+      expect(mockStore.deleteMessages).toHaveBeenCalledWith(CONVERSATION_ID);
+    });
+
+    it('fails LOUD when the tombstone cannot be written (never a fake success)', async() => {
+      mockStore.setTombstone.mockRejectedValueOnce(new Error('idb down'));
+      await expect(server.handleMethod('messages.deleteHistory', {peer: {user_id: PEER_ID}, max_id: 0})).rejects.toThrow('idb down');
     });
 
     it('does not call deleteMessages when peer pubkey cannot be resolved', async () => {
@@ -1700,7 +1732,9 @@ describe('PhantomChatMTProtoServer', () => {
       // Returns an updates envelope (not the old silent fallback `true`).
       expect(result._).toBe('updates');
       expect(mockStore.deleteMessages).toHaveBeenCalledWith(CONVERSATION_ID);
-      expect(mockStore.setTombstone).toHaveBeenCalledWith(CONVERSATION_ID, expect.any(Number));
+      expect(mockStore.setTombstone).toHaveBeenCalledWith(CONVERSATION_ID, expect.any(Number), expect.any(Array));
+      // Brutal delete: the tombstone (the final word) lands BEFORE the wipe.
+      expect(mockStore.setTombstone.mock.invocationCallOrder[0]).toBeLessThan(mockStore.deleteMessages.mock.invocationCallOrder[0]);
       // Dispatches the dialog-drop event so the chat list removes the dialog.
       expect(mockDispatchEvent).toHaveBeenCalledWith(
         'phantomchat_conversation_deleted',

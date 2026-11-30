@@ -84,6 +84,39 @@ let _dbPromise: Promise<IDBDatabase> | null = null;
 const storedMappingCache = new Set<string>();
 
 /**
+ * pubkey → durable deletion stamp (unix seconds, 0 = not deleted). Read on
+ * EVERY inbound event by isContactDeleted (the block gate), so it is served
+ * from memory: filled on a read, updated on every record/clear in this tab,
+ * and told about other tabs' writes over a BroadcastChannel.
+ */
+const deletedPeerCache = new Map<string, number>();
+let deletedChannel: BroadcastChannel | null = null;
+let deletedChannelInit = false;
+
+function getDeletedChannel(): BroadcastChannel | null {
+  if(!deletedChannelInit) {
+    deletedChannelInit = true;
+    if(typeof BroadcastChannel !== 'undefined') {
+      try {
+        deletedChannel = new BroadcastChannel('phantomchat-deleted-peers');
+        deletedChannel.onmessage = (e) => {
+          const d = e.data as {pubkey?: string; deletedAt?: number};
+          if(typeof d?.pubkey === 'string' && typeof d.deletedAt === 'number') deletedPeerCache.set(d.pubkey, d.deletedAt);
+        };
+      } catch{
+        deletedChannel = null;
+      }
+    }
+  }
+  return deletedChannel;
+}
+
+function setDeletedCache(pubkey: string, deletedAt: number): void {
+  deletedPeerCache.set(pubkey, deletedAt);
+  getDeletedChannel()?.postMessage({pubkey, deletedAt});
+}
+
+/**
  * Get or create the database singleton.
  */
 export function getDB(): Promise<IDBDatabase> {
@@ -499,25 +532,51 @@ export async function recordDeletedPeer(pubkey: string, deletedAt: number): Prom
     getReq.onsuccess = () => {
       const existing = getReq.result as DeletedPeerRecord | undefined;
       if(existing && existing.deletedAt >= deletedAt) {
+        setDeletedCache(pubkey, existing.deletedAt);
         resolve();
         return;
       }
       const putReq = store.put({pubkey, deletedAt});
       putReq.onerror = () => reject(putReq.error);
-      putReq.onsuccess = () => resolve();
+      putReq.onsuccess = () => { setDeletedCache(pubkey, deletedAt); resolve(); };
     };
   });
 }
 
 /** Read one durable deletion stamp (unix seconds), or 0 if never deleted. */
 export async function getDeletedPeer(pubkey: string): Promise<number> {
+  getDeletedChannel();
+  const cached = deletedPeerCache.get(pubkey);
+  if(cached !== undefined) return cached;
   const db = await getDB();
-  return new Promise((resolve, reject) => {
+  const deletedAt = await new Promise<number>((resolve, reject) => {
     const tx = db.transaction(DELETED_STORE, 'readonly');
     const req = tx.objectStore(DELETED_STORE).get(pubkey);
     req.onerror = () => reject(req.error);
     req.onsuccess = () => resolve((req.result as DeletedPeerRecord | undefined)?.deletedAt ?? 0);
   });
+  // A record/clear may have landed while we read: it wins.
+  if(!deletedPeerCache.has(pubkey)) deletedPeerCache.set(pubkey, deletedAt);
+  return deletedPeerCache.get(pubkey)!;
+}
+
+/**
+ * THE contact block gate. A contact the principal deleted is blocked until
+ * they deliberately re-add it: every DM, group invite, group message, phantom
+ * group request and Local tools call from it is dropped (MessageRequestStore
+ * .isBlocked consults this, and the receive path asks it before anything
+ * else). The durable delete row is the single source of truth: only a
+ * deliberate re-add — here (addP2PContact) or on another device (contacts
+ * sync) — clears it. Nothing automatic may.
+ */
+export async function isContactDeleted(pubkey: string): Promise<boolean> {
+  if(typeof pubkey !== 'string' || !pubkey) return false;
+  return (await getDeletedPeer(pubkey)) > 0;
+}
+
+/** Test hook: forget the deleted-peer cache. */
+export function resetDeletedPeerCacheForTests(): void {
+  deletedPeerCache.clear();
 }
 
 /** Every durable deletion record. Read by contacts-sync to publish deletes as
@@ -546,7 +605,7 @@ export async function clearDeletedPeer(pubkey: string): Promise<void> {
     const tx = db.transaction(DELETED_STORE, 'readwrite');
     const req = tx.objectStore(DELETED_STORE).delete(pubkey);
     req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve();
+    req.onsuccess = () => { setDeletedCache(pubkey, 0); resolve(); };
   });
 }
 

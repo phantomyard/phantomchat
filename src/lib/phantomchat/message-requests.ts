@@ -11,7 +11,7 @@
  * Store: requests (keyPath: pubkey)
  */
 
-import {hasStoredMapping} from './virtual-peers-db';
+import {hasStoredMapping, isContactDeleted} from './virtual-peers-db';
 import {closeOnVersionChange} from './idb-close-on-versionchange';
 
 // ─── Types ────────────────────────────────────────────────────────
@@ -284,6 +284,8 @@ export class MessageRequestStore {
    * for every sender, that let every stranger into the chat list.
    */
   async isKnownContact(pubkey: string): Promise<boolean> {
+    // A deleted contact is never "known", whatever request row it once had.
+    if(await isContactDeleted(pubkey).catch(() => false)) return false;
     try {
       if(await hasStoredMapping(pubkey)) return true;
     } catch{
@@ -295,9 +297,12 @@ export class MessageRequestStore {
   }
 
   /**
-   * Check if a pubkey is blocked (rejected request).
+   * Check if a pubkey is blocked: a rejected request, OR a contact the
+   * principal deleted (isContactDeleted — blocked until deliberately
+   * re-added). Every receive-side gate asks this.
    */
   async isBlocked(pubkey: string): Promise<boolean> {
+    if(await isContactDeleted(pubkey)) return true;
     return (await this.getStatus(pubkey)) === 'rejected';
   }
 
