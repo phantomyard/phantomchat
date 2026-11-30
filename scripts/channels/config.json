@@ -69,8 +69,8 @@
     },
     "src/lang.ts": {
       "stable": "6829afd89766d813b1f5dea90f440b415a2f486bf1e84ae8f01cb9a3c102dc5b",
-      "preview": "52a866bf2fc9852ec99bf9b0853acf48a02ff2ef43e1b8c33bd8da8daa91a631",
-      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Additional change: PR501 strips a whole-payload bracketed engine gate envelope ([Approval needed... POST /api/v1/gates/...]) to a neutral localized placeholder at receive, before persistence; quoted envelopes pass untouched; no stored-format, schema or protocol change. langPack 25->26. Local tools always on: two new English strings (ContactLocalAccessOff, ContactLocalAccessEnable). Strings only, no storage. Edit pane switch removed: ContactLocalTools string dropped. Strings only, no storage."
+      "preview": "3fdb7ee760e0daefc15c1de8b9074f86b92c94cedf8896bd2345378d5321af7e",
+      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Additional change: PR501 strips a whole-payload bracketed engine gate envelope ([Approval needed... POST /api/v1/gates/...]) to a neutral localized placeholder at receive, before persistence; quoted envelopes pass untouched; no stored-format, schema or protocol change. langPack 25->26. Local tools always on: two new English strings (ContactLocalAccessOff, ContactLocalAccessEnable). Strings only, no storage. Edit pane switch removed: ContactLocalTools string dropped. Strings only, no storage. Delete reaches VMT: one new English string (DeleteChat.Failed). Strings only, no storage."
     },
     "src/lib/appDialogsManager.ts": {
       "stable": "9f62067691fbdeebe6589956d1678b727140e8045143ce8cb04bd285bf44ab79",
@@ -324,8 +324,8 @@
     },
     "src/lib/phantomchat/bridge-invariants.ts": {
       "stable": "5d85c3945e5e186c10930638d43280049904eb8a2d8f3eea784db97c96b27c0a",
-      "preview": "0ba0652f004062b02f84e6fba5f5b247dcb03cbc31f456ea59f095f834803e4d",
-      "reason": "Bridge-required method list gains messages.getMessages, the registration whose deletion was silent under the #398 tests. validateBridgeMethods already runs against the real array at the first intercept, so the added entry changes no runtime behaviour except turning a missing registration into a loud failure. Test-only companion change reads the real apiManager.ts literals instead of a hand-kept mirror. Requires independent exact-head content review."
+      "preview": "3dacb3d4ce1a7f18b70e39d2750bb94bf78f96e26f3bf07fdede0935a7fc0d92",
+      "reason": "Bridge-required method list gains messages.getMessages, the registration whose deletion was silent under the #398 tests. validateBridgeMethods already runs against the real array at the first intercept, so the added entry changes no runtime behaviour except turning a missing registration into a loud failure. Test-only companion change reads the real apiManager.ts literals instead of a hand-kept mirror. Requires independent exact-head content review. Delete reaches VMT: messages.deleteHistory, channels.deleteHistory, contacts.deleteContacts and messages.deleteMessages are REQUIRED bridge methods. List only; no storage or wire change."
     },
     "src/lib/phantomchat/composer-attachments.ts": {
       "stable": "771e662360e113c572d6ec5692b8653268dc450897bf8b050e2690abb4b51060",
@@ -344,13 +344,13 @@
     },
     "src/components/popups/deleteDialog.ts": {
       "stable": "cf0f3798a75f6f26148393cc03896525a8f2b2019121c806a1d4898d674d8c0f",
-      "preview": "fc708e85dce5efe6aae639b1cc06cdf91f40072985db5e723d8d19f713cb28d8",
-      "reason": "Admin group deletion calls the existing authenticated group_delete API; non-admins retain group_leave. Existing wire payload, tombstone, message cleanup and confirmation machinery are reused. Requires independent exact-head content review. Session wording (#462): sessions say Session, not Group, in editor Delete/Leave, confirms, deleteDialog and chat-list/topbar Leave (new lang keys, leaveGroupLangKey). UI strings only; no stored-format, schema or wire change."
+      "preview": "0f8d6f5666acaafa9467836ea0079d038b883dba3df0da10a7da976d6f370ad4",
+      "reason": "Admin group deletion calls the existing authenticated group_delete API; non-admins retain group_leave. Existing wire payload, tombstone, message cleanup and confirmation machinery are reused. Requires independent exact-head content review. Session wording (#462): sessions say Session, not Group, in editor Delete/Leave, confirms, deleteDialog and chat-list/topbar Leave (new lang keys, leaveGroupLangKey). UI strings only; no stored-format, schema or wire change. Delete reaches VMT: a rejected delete/leave promise is logged at error level and toasted (reportDeleteFailure). UI only; no storage, schema or wire change."
     },
     "src/lib/appManagers/apiManager.ts": {
       "stable": "599489f17acb83393f57e848af98792737247ca1494977735a6433954080ca82",
-      "preview": "548090d693b2b8369b76a5b854e266230d28309e4671ce0f589dede1416bec08",
-      "reason": "Adds messages.searchGlobal to PHANTOMCHAT_BRIDGE_METHODS so the call reaches the virtual server instead of the worker stub. Routing only — no storage key, schema or migration change."
+      "preview": "a10cdca659b3eb27064327564d8d52e150b0441605d306d85111c27e515f2e5d",
+      "reason": "Adds messages.searchGlobal to PHANTOMCHAT_BRIDGE_METHODS so the call reaches the virtual server instead of the worker stub. Routing only — no storage key, schema or migration change. Delete reaches VMT: messages.deleteHistory, channels.deleteHistory and contacts.deleteContacts join PHANTOMCHAT_BRIDGE_METHODS, so the Worker forwards them to the existing VMT handlers (tombstone + wipe, already reviewed in #520) instead of answering true locally. No stored-format, schema or wire change."
     },
     "index.html": {
       "stable": "4de92dc7976fd19e38b6f79b91672a92c9dcb37e0878e7f1474a5376cf0a7062",
