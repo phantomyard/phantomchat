@@ -49,7 +49,15 @@ export const REQUIRED_BRIDGE_METHODS = [
   // runs against the real PHANTOMCHAT_BRIDGE_METHODS at the first intercept
   // (apiManager.ts phantomchatIntercept), so listing the method here makes that
   // deletion fail loudly at runtime instead of returning an empty history.
-  'messages.getMessages'
+  'messages.getMessages',
+  // Delete chat / delete contact: unbridged, the worker's `.delete`
+  // action-prefix answered `true` without ever reaching VMT, so the delete was
+  // never recorded and the chat bounced back (principal's rule: a delete is
+  // final). Destructive methods are required, never optional.
+  'messages.deleteHistory',
+  'channels.deleteHistory',
+  'contacts.deleteContacts',
+  'messages.deleteMessages'
 ] as const;
 
 /** App message ID format: `chat-<peerId>-<sequence>`. Used for delivery

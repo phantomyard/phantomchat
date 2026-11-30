@@ -12,6 +12,23 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import PopupPeer, {PopupPeerButtonCallbackCheckboxes, PopupPeerOptions} from '@components/popups/peer';
 import {isGroupPeer, isSessionPeer} from '@lib/phantomchat/group-types';
 
+/**
+ * A delete is final, and so is its failure: a rejected delete must never look
+ * like a done one. Every delete/leave promise this popup starts goes through
+ * here so a failure is logged at error level (the desktop app log keeps
+ * warn/error only) and the user sees it, instead of the chat silently staying.
+ */
+export function reportDeleteFailure<T>(promise: Promise<T>, peerId: PeerId): Promise<T> {
+  promise.catch(async(err) => {
+    console.error('[PhantomChat] delete chat failed for peer', peerId, err);
+    try {
+      const [{toast}, {i18n}] = await Promise.all([import('@components/toast'), import('@lib/langPack')]);
+      toast(i18n('DeleteChat.Failed'));
+    } catch{ /* the error is logged above */ }
+  });
+  return promise;
+}
+
 export default class PopupDeleteDialog {
   constructor(
     private peerId: PeerId,
@@ -96,6 +113,7 @@ export default class PopupDeleteDialog {
         }
       }
 
+      if(promise) reportDeleteFailure(promise, peerId);
       onSelect?.(promise);
     };
 
@@ -129,6 +147,7 @@ export default class PopupDeleteDialog {
         }
       }
 
+      if(promise) reportDeleteFailure(promise, peerId);
       onSelect?.(promise);
     };
 

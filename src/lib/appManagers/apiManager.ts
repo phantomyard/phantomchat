@@ -879,6 +879,15 @@ export class ApiManager extends ApiManagerMethods {
     'messages.toggleDialogPin',
     'messages.markDialogUnread',
     'messages.deleteMessages',
+    // Destructive methods MUST reach VMT. Unlisted, they hit the `.delete`
+    // action-prefix no-op below and the worker answers `true` itself: tweb
+    // drops the dialog from its cache, nothing is tombstoned or wiped, and the
+    // next getDialogs brings the chat straight back ("Delete chat bounces").
+    // bridge-invariants.ts REQUIRED_BRIDGE_METHODS + the VMT-coverage test
+    // fail CI if any of these goes missing again.
+    'messages.deleteHistory',
+    'channels.deleteHistory',
+    'contacts.deleteContacts',
     'messages.sendMessage',
     'messages.sendMedia',
     'messages.editMessage',

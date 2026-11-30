@@ -1376,6 +1376,7 @@ const lang = {
   'Notifications': 'Notifications',
   'Contact.Delete.Success': 'Contact deleted',
   'Contact.Delete.Failed': 'Failed to delete contact',
+  'DeleteChat.Failed': 'Could not delete this chat. Nothing was removed — please try again.',
   'Contact.Delete.ChatNotReady': 'Chat is not ready yet',
   'Contact.Delete.CouldNotResolve': 'Could not resolve contact to delete',
   'Contact.Delete.ConfirmTitle': 'Delete %s?',
