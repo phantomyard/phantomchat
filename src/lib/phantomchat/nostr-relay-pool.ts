@@ -324,6 +324,11 @@ const LS_BACKFILL_GAP_KEY = 'phantomchat-backfill-gap';
 
 // ─── Relay entry (internal) ────────────────────────────────────────
 
+/** Watermark claims parked by ONE streamed walk (see holdWatermarkDuring). */
+interface WalkClaim {
+  max: number;
+}
+
 interface RelayEntry {
   config: RelayConfig;
   instance: NostrRelay;
@@ -417,18 +422,10 @@ export class NostrRelayPool {
   // with no watermark has never proven it saw history, so the poll walks
   // without a lower bound instead of settling for its 90s window (#154).
   private deepWalkCompleted = false;
-  // Walk hold (streamed delivery). Walks hand each page to the receive pump
-  // the moment it lands instead of waiting for every relay to finish — a slow
-  // relay must not hold the chat list hostage. But dispatch is what advances
-  // the watermark, and a walk's outcome (exhausted / truncated / unknown) is
-  // only known at its END. So while ANY walk is in flight the watermark does
-  // not move: the newest timestamp a delivered message would have claimed is
-  // parked in `heldWatermark`, and released once the last walk has applied
-  // its evidence — only if no gap is open by then. Same claim as before
-  // ("everything at or below is delivered"), just made after the evidence
-  // instead of before it. See holdWatermarkDuring().
-  private walkHolds = 0;
-  private heldWatermark = 0;
+  // Walk hold (streamed delivery): see holdWatermarkDuring(). Each walk parks
+  // the claims of the messages IT delivered in its own WalkClaim and releases
+  // them after its own evidence — never a pool-wide shared maximum, which
+  // would let one walk land timestamps it never fetched (#522 review).
   // Throttle for on-demand deep history pulls (scroll to the top of a chat).
   private lastOlderHistoryPullAt = 0;
 
@@ -1636,11 +1633,11 @@ export class NostrRelayPool {
     let completed = 0;
     let responded = 0;
     let truncated = false;
-    await this.holdWatermarkDuring(async() => {
+    await this.holdWatermarkDuring(async(claim) => {
       // Every relay streams its pages into the receive pump as they land; the
       // walk hold keeps the watermark still until the evidence below is in.
       const pages = await Promise.all(readEntries.map((entry) =>
-        this.streamRelayWalk(entry, since, undefined, 'inbox catch-up')));
+        this.streamRelayWalk(entry, since, undefined, 'inbox catch-up', claim)));
       ({completed, responded, truncated} = this.tallyCatchUp(pages));
     });
 
@@ -1704,7 +1701,8 @@ export class NostrRelayPool {
     entry: RelayEntry,
     since: number | undefined,
     resumeFrom: number | undefined,
-    label: string
+    label: string,
+    claim: WalkClaim
   ): Promise<{messages: DecryptedMessage[]; outcome?: WalkOutcome; oldestReached?: number} | null> {
     let streamed = 0;
     let tail: Promise<void> = Promise.resolve();
@@ -1713,7 +1711,7 @@ export class NostrRelayPool {
         const before = this.deliveredMessageCount;
         try {
           for(const msg of this.prioritizeCatchUp(batch)) {
-            await this.handleIncomingMessage(msg);
+            await this.handleIncomingMessage(msg, claim);
           }
         } catch(err) {
           this.log.error('[NostrRelayPool]', label, 'delivery failed for:', entry.config.url, err);
@@ -1741,26 +1739,38 @@ export class NostrRelayPool {
   }
 
   /**
-   * Run a walk (fetch + streamed delivery + evidence) with the watermark held.
-   * `work` MUST apply its walk evidence before it resolves: the release below
-   * reads the gap state to decide whether the parked watermark may land.
+   * Run a walk (fetch + streamed delivery + evidence) with ITS claims held.
+   *
+   * Walks hand each page to the receive pump the moment it lands instead of
+   * waiting for every relay to finish — a slow relay must not hold the chat
+   * list hostage. But dispatch is what advances the watermark, and a walk's
+   * outcome (exhausted / truncated / unknown) is only known at its END. So
+   * the claim of every message THIS walk delivers is parked in its own
+   * `claim`, and released after `work` has applied the walk's evidence —
+   * only if no gap is open by then.
+   *
+   * That is exactly the old "evidence first, then dispatch" order, per walk:
+   * - Only this walk's own messages are released, so the claim never exceeds
+   *   the range this walk fetched. Live messages and other walks' messages
+   *   never ride along — they follow their own rule (live: advance unless a
+   *   gap is open; other walks: their own release).
+   * - Overlapping walks release independently: a truncated walk that ends
+   *   with the gap open discards its claims, exactly as the old code
+   *   dispatched them without advancing; a later exhausting walk can't
+   *   resurrect them.
+   *
+   * `work` MUST apply its walk evidence before it resolves.
    */
-  private async holdWatermarkDuring(work: () => Promise<void>): Promise<void> {
-    this.walkHolds++;
+  private async holdWatermarkDuring(work: (claim: WalkClaim) => Promise<void>): Promise<void> {
+    const claim: WalkClaim = {max: 0};
     try {
-      await work();
+      await work(claim);
     } finally {
-      this.walkHolds--;
-      if(this.walkHolds === 0) {
-        const held = this.heldWatermark;
-        this.heldWatermark = 0;
-        // Land the parked claim only when no gap is open. An open gap means
-        // older wraps are still unfetched — exactly the case where the old
-        // code held the watermark too (it never advanced while gapOpen).
-        if(!this.backfillGapOpen && held > this.lastSeenTimestamp) {
-          this.lastSeenTimestamp = held;
-          localStorage.setItem(LS_LAST_SEEN_KEY, String(this.lastSeenTimestamp));
-        }
+      // An open gap means older wraps are still unfetched — the old code never
+      // advanced while gapOpen either.
+      if(!this.backfillGapOpen && claim.max > this.lastSeenTimestamp) {
+        this.lastSeenTimestamp = claim.max;
+        localStorage.setItem(LS_LAST_SEEN_KEY, String(this.lastSeenTimestamp));
       }
     }
   }
@@ -2568,7 +2578,7 @@ export class NostrRelayPool {
     })();
   }
 
-  private async handleIncomingMessage(msg: DecryptedMessage): Promise<void> {
+  private async handleIncomingMessage(msg: DecryptedMessage, walkClaim?: WalkClaim): Promise<void> {
     // Dedup check
     if(this.seenIds.has(msg.id)) {
       return;
@@ -2584,7 +2594,7 @@ export class NostrRelayPool {
       this.seenIds.delete(evicted);
     }
 
-    await this.dispatchMessage(msg);
+    await this.dispatchMessage(msg, walkClaim);
   }
 
   /**
@@ -2593,7 +2603,7 @@ export class NostrRelayPool {
    * (deferUndelivered) can be re-dispatched at attach time WITHOUT passing
    * through the dedup gate again — its id was claimed on first sight.
    */
-  private async dispatchMessage(msg: DecryptedMessage): Promise<void> {
+  private async dispatchMessage(msg: DecryptedMessage, walkClaim?: WalkClaim): Promise<void> {
     // Presence PING/PONG interception. These ride the gift-wrap path but are
     // control envelopes, not chat: route them to the presence callback and stop
     // — they must never reach onMessageCb (no bubble, no auto-add, no delivery
@@ -2763,13 +2773,16 @@ export class NostrRelayPool {
       }
     }
 
-    if(this.walkHolds > 0) {
-      // A streamed walk is in flight and its outcome is not known yet: park
-      // the claim whatever the gap state is NOW — the walk may yet open the
-      // gap (truncated) or close it (exhausted). holdWatermarkDuring() lands
-      // it after the evidence, only if no gap is open then. Same result as the
-      // old "evidence first, then dispatch" order.
-      if(msg.timestamp > this.heldWatermark) this.heldWatermark = msg.timestamp;
+    if(walkClaim) {
+      // Delivered by a streamed walk whose outcome is not known yet: park the
+      // claim on THAT walk, whatever the gap state is now — the walk may yet
+      // open the gap (truncated) or close it (exhausted).
+      // holdWatermarkDuring() lands it after that walk's evidence, only if no
+      // gap is open then. Live (and deferred) deliveries pass no claim and
+      // keep the pre-streaming rule below exactly — dropping their claim is
+      // NOT conservative: a client with no watermark polls only a short
+      // recent window and can skip a missed wrap.
+      if(msg.timestamp > walkClaim.max) walkClaim.max = msg.timestamp;
     } else if(msg.timestamp > this.lastSeenTimestamp && !this.backfillGapOpen) {
       this.lastSeenTimestamp = msg.timestamp;
       localStorage.setItem(LS_LAST_SEEN_KEY, String(this.lastSeenTimestamp));
@@ -3180,9 +3193,9 @@ export class NostrRelayPool {
     // Streamed: each relay's pages reach the chat list as they land, so the
     // newest history paints without waiting for the slowest relay. The walk
     // hold keeps the watermark still until applyWalkEvidence has run.
-    await this.holdWatermarkDuring(async() => {
+    await this.holdWatermarkDuring(async(claim) => {
       const pages = await Promise.all(readEntries.map((entry) =>
-        this.streamRelayWalk(entry, since, resumeFrom, 'backfill')));
+        this.streamRelayWalk(entry, since, resumeFrom, 'backfill', claim)));
       this.applyWalkEvidence(pages);
     });
   }
@@ -3199,8 +3212,8 @@ export class NostrRelayPool {
     const resumeFrom = this.backfillCursor;
     const since = this.walkSince(this.catchUpSince(), resumeFrom);
     this.log('[NostrRelayPool] reconnect backfill for', entry.config.url, 'since', since ?? '(all)');
-    await this.holdWatermarkDuring(async() => {
-      const page = await this.streamRelayWalk(entry, since, resumeFrom, 'reconnect backfill');
+    await this.holdWatermarkDuring(async(claim) => {
+      const page = await this.streamRelayWalk(entry, since, resumeFrom, 'reconnect backfill', claim);
       // Evidence before the hold releases, same as every other walk: this one
       // is paged too, so it can hit the page cap on a wide idle gap and must
       // not let its newest message advance the watermark over the rest.
@@ -3443,10 +3456,10 @@ export class NostrRelayPool {
       // waiting for the last relay of the tick. The walk hold keeps "decide
       // before the watermark moves" intact — nothing advances it until
       // applyWalkEvidence has run.
-      await this.holdWatermarkDuring(async() => {
+      await this.holdWatermarkDuring(async(claim) => {
         const pages: Array<any> = [];
         for(const entry of readEntries) {
-          pages.push(await this.streamRelayWalk(entry, since, resumeFrom, 'catch-up poll'));
+          pages.push(await this.streamRelayWalk(entry, since, resumeFrom, 'catch-up poll', claim));
         }
         this.applyWalkEvidence(pages);
       });

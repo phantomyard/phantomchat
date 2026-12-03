@@ -227,7 +227,11 @@ describe('fast new-client restore', () => {
       expect((pool as any).backfillGapOpen).toBe(true);
     });
 
-    it('a live message during an in-flight walk is parked, not claimed, until the walk decides', async() => {
+    it('a live message during an in-flight walk keeps the pre-streaming rule; the walk never releases it', async() => {
+      // Live claims are NOT parked on a walk: a walk may only release
+      // timestamps it fetched (#522 review). With no gap open the live
+      // message claims at once, exactly as before streaming; the truncated
+      // walk then discards only its OWN claim.
       const {pool, onMessage, slow} = await bootPool();
       const slowGate = deferred();
       slow.walk = {pages: [[msg('old', T0 + 100)]], outcome: 'truncated', oldestReached: T0 + 50, gates: [slowGate.promise]};
@@ -236,13 +240,59 @@ describe('fast new-client restore', () => {
       await flush();
       await (pool as any).handleIncomingMessage(msg('live', T0 + 1000));
       expect(onMessage.mock.calls.map((c) => c[0].id)).toContain('live');
-      expect((pool as any).lastSeenTimestamp).toBe(0);
+      expect((pool as any).lastSeenTimestamp).toBe(T0 + 1000);
 
       slowGate.resolve();
       await walk;
-      // The walk truncated: the claim is discarded, exactly as the old
-      // "never advance while the gap is open" rule did.
-      expect((pool as any).lastSeenTimestamp).toBe(0);
+      expect((pool as any).backfillGapOpen).toBe(true);
+      expect((pool as any).lastSeenTimestamp).toBe(T0 + 1000);
+    });
+
+    it('a resumed walk releases only its OWN claims, never a live timestamp above its range (#522 review)', async() => {
+      // Watermark t0, gap open with resume cursor t0+500. The resumed walk
+      // covers (.., t0+500] only. A live t0+2000 arriving meanwhile is not
+      // covered by it: releasing it would put the next poll's floor above an
+      // unpushed t0+1000 wrap.
+      const {pool, slow} = await bootPool();
+      (pool as any).lastSeenTimestamp = T0;
+      (pool as any).backfillGapOpen = true;
+      (pool as any).backfillCursor = T0 + 500;
+      const gate = deferred();
+      slow.walk = {pages: [[msg('resumed', T0 + 400)]], outcome: 'exhausted', gates: [gate.promise]};
+
+      const walk = (pool as any).backfill();
+      await flush();
+      expect(slow.pagedCalls.at(-1)?.until).toBe(T0 + 500);
+      await (pool as any).handleIncomingMessage(msg('live', T0 + 2000));
+      gate.resolve();
+      await walk;
+
+      expect((pool as any).backfillGapOpen).toBe(false);
+      expect((pool as any).lastSeenTimestamp).toBe(T0 + 400);
+    });
+
+    it('an exhausting walk never lands an overlapping TRUNCATED walk\'s claim (#522 review)', async() => {
+      // Backfill exhausts but is still delivering; meanwhile a reconnect walk
+      // truncates at t0+2000 (raising the gap) and finishes first. When the
+      // backfill releases and clears the gap, the truncated claim must not
+      // ride along — it was made over a range nobody finished.
+      const {pool, fast, slow} = await bootPool();
+      (pool as any).lastSeenTimestamp = T0;
+      const gate = deferred();
+      fast.walk = {pages: [[]], outcome: 'exhausted', gates: [gate.promise]};
+
+      const backfill = (pool as any).backfill();
+      await flush();
+      // The backfill already took the slow relay's (empty, exhausted) walk;
+      // script the reconnect walk that overlaps it.
+      slow.walk = {pages: [[msg('reconnect-new', T0 + 2000)]], outcome: 'truncated', oldestReached: T0 + 1500};
+      await (pool as any).backfillRelay((pool as any).relayEntries[1]);
+      expect((pool as any).backfillGapOpen).toBe(true);
+      expect((pool as any).lastSeenTimestamp).toBe(T0);
+
+      gate.resolve();
+      await backfill;
+      expect((pool as any).lastSeenTimestamp).toBe(T0);
     });
 
     it('inbox catch-up streams too and still reports its evidence', async() => {
