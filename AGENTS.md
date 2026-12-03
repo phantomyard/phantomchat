@@ -325,11 +325,15 @@ hot-path change and put the numbers in the PR.
 
 - History walks STREAM (`NostrRelayPool.streamRelayWalk`): each page goes to the
   receive pump as it lands, so one slow relay no longer holds up the chat list.
-  Every walk runs inside `holdWatermarkDuring()`: while any walk is in flight
-  `handleIncomingMessage` PARKS its watermark claim (`heldWatermark`) instead of
-  advancing, and the hold lands it only after the walk's evidence is applied and
-  only if no gap is open. Never dispatch walk results outside a hold, and never
-  apply evidence after the hold releases.
+  Every walk runs inside `holdWatermarkDuring()`, which gives it its OWN
+  `WalkClaim`: messages that walk delivers park their claim there, and the hold
+  lands it only after THAT walk's evidence is applied and only if no gap is
+  open. Never share one parked maximum across walks or fold live claims into a
+  walk's claim: a walk may only release timestamps it fetched (#522 review).
+  Live deliveries keep the pre-streaming rule (advance unless a gap is open);
+  dropping them is not safe either, since a client without a watermark polls
+  only a short recent window. Never dispatch walk results outside a hold, and
+  never apply evidence after the hold releases.
 - `queryRawEventsWithMeta(filter, {settleAfterFirstEventMs})` stops waiting for
   stragglers once a relay answered WITH an event; empty answers never settle
   early (absence needs every relay). Only `CrdtSync.reconcile`'s local-apply read
