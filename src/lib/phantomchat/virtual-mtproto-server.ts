@@ -1247,6 +1247,25 @@ export class PhantomChatMTProtoServer {
     return {_: 'messages.messages', messages, users: uniquePeers('users'), chats: uniquePeers('chats')};
   }
 
+  /**
+   * Load-on-scroll for history this device does not hold yet. A page that
+   * asked for older messages (add_offset >= 0) and came back short has hit the
+   * oldest stored row — on a freshly restored device that is usually where
+   * the relay drain has not reached yet. Ask the pool to pull the next history
+   * pages now rather than on its next background tick. The pool decides
+   * whether there is anything left to pull and throttles bursts; arrivals
+   * reach the open chat through the normal receive path. Fire-and-forget:
+   * never delays this page.
+   */
+  private pullOlderHistoryAtBottom(returned: number, limit: number, addOffset: number): void {
+    if(addOffset < 0 || returned >= limit) return;
+    try {
+      this.chatAPI?.requestOlderHistory?.();
+    } catch(err) {
+      console.warn(LOG_PREFIX, 'older-history pull failed', err);
+    }
+  }
+
   private async getHistory(params: any): Promise<any> {
     // If called with a pinned filter, return empty (P2P doesn't support pinning)
     const filterType = params?.filter?._ || '';
@@ -1290,6 +1309,7 @@ export class PhantomChatMTProtoServer {
     const addOffset = params?.add_offset ?? 0;
     const {messages: storedMsgs, total, offsetIdOffset} =
       await store.getMessagesPage(convId, limit, offsetId, addOffset);
+    this.pullOlderHistoryAtBottom(storedMsgs.length, limit, addOffset);
 
     const messages: any[] = [];
     const users: any[] = [];
@@ -1451,6 +1471,7 @@ export class PhantomChatMTProtoServer {
     const addOffset = params?.add_offset ?? 0;
     const {messages: storedMsgs, total, offsetIdOffset} =
       await store.getMessagesPage(convId, limit, offsetId, addOffset);
+    this.pullOlderHistoryAtBottom(storedMsgs.length, limit, addOffset);
 
     const messages: any[] = [];
     const users: any[] = [];

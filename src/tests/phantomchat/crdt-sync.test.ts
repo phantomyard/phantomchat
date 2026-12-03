@@ -1,5 +1,5 @@
 import {describe, it, expect, beforeEach, vi} from 'vitest';
-import {CrdtSync, type LocalAdapter} from '@lib/phantomchat/crdt-sync';
+import {CrdtSync, RECONCILE_FAST_READ_SETTLE_MS, type LocalAdapter} from '@lib/phantomchat/crdt-sync';
 import {liveEntry, tombstone, type SyncMap} from '@lib/phantomchat/sync-crdt';
 
 type Item = {id: string, name: string};
@@ -18,7 +18,7 @@ class FakeRelay {
     this.event = {kind: ev.kind, created_at: ev.created_at, content: ev.content};
   });
 
-  queryLatestEvent = vi.fn(async() => {
+  queryLatestEvent = vi.fn(async(_filter?: any, _opts?: any) => {
     if(this.failQuery) throw new Error('relay down');
     return this.event;
   });
@@ -559,4 +559,54 @@ it('an aborted remote read cannot apply or publish its late snapshot', async() =
   expect(relay.publishes).toBe(published);
   expect(state.map.cached).toBeDefined();
   expect(state.map.fresh).toBeDefined();
+});
+
+describe('CrdtSync.reconcile fast read (splash: do not wait for the slowest relay)', () => {
+  it('reads with a straggler cutoff for the local apply', async() => {
+    relay.seed({b: liveEntry('b', {id: 'b', name: 'B'}, 200)});
+    const {adapter, state} = makeAdapter({});
+
+    expect(await makeSync(relay, adapter).reconcile()).toBe('merged-applied');
+    expect(relay.queryLatestEvent).toHaveBeenCalledTimes(1);
+    expect((relay.queryLatestEvent.mock.calls[0] as any[])[1]).toEqual({
+      settleAfterFirstEventMs: RECONCILE_FAST_READ_SETTLE_MS
+    });
+    expect(Object.keys(state.map)).toEqual(['b']);
+  });
+
+  it('never publishes what a fast read saw: a slow relay holding a NEWER snapshot keeps its entries', async() => {
+    // The fast read is answered by a relay holding an OLD snapshot {b}; a slow
+    // relay (only reached by a full read) holds the newest {b, c} — `c` was
+    // added on another device. Local has {a}, so reconcile must publish. A
+    // blind publish of merge(local, fastRemote) = {a, b} would replace {b, c}
+    // and drop `c`.
+    const oldSnap = JSON.stringify({version: VERSION, items: {b: liveEntry('b', {id: 'b', name: 'B'}, 200)}});
+    relay.seed({
+      b: liveEntry('b', {id: 'b', name: 'B'}, 200),
+      c: liveEntry('c', {id: 'c', name: 'C'}, 300)
+    });
+    relay.queryLatestEvent.mockImplementation(async(_filter: any, opts?: any) => {
+      if(opts?.settleAfterFirstEventMs !== undefined) return {kind: 30078, created_at: 1, content: oldSnap};
+      return relay.event;
+    });
+    const {adapter, state} = makeAdapter({a: liveEntry('a', {id: 'a', name: 'A'}, 100)});
+
+    const out = await makeSync(relay, adapter).reconcile();
+
+    expect(out).toBe('merged-applied-and-published');
+    expect(Object.keys(relay.decoded().items).sort()).toEqual(['a', 'b', 'c']);
+    expect(Object.keys(state.map).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reports failed (so boot retries) when the full-read publish cannot be confirmed', async() => {
+    relay.seed({b: liveEntry('b', {id: 'b', name: 'B'}, 200)});
+    const {adapter} = makeAdapter({a: liveEntry('a', {id: 'a', name: 'A'}, 100)});
+    relay.queryLatestEvent.mockImplementation(async(_filter: any, opts?: any) => {
+      if(opts?.settleAfterFirstEventMs !== undefined) return relay.event;
+      throw new Error('relay down');
+    });
+
+    expect(await makeSync(relay, adapter).reconcile()).toBe('failed');
+    expect(relay.publishes).toBe(0);
+  });
 });

@@ -766,6 +766,62 @@ describe('PhantomChatMTProtoServer', () => {
     });
   });
 
+  // ─── Load-on-scroll: older history this device does not hold yet ──
+
+  describe('messages.getHistory pulls older history at the local bottom', () => {
+    let requestOlderHistory: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      requestOlderHistory = vi.fn(() => true);
+      server.setChatAPI({requestOlderHistory});
+    });
+
+    it('asks the pool for older pages when an older-direction page comes back short', async() => {
+      // One stored row, limit 50: the user has scrolled past everything held.
+      await server.handleMethod('messages.getHistory', {
+        peer: {user_id: PEER_ID}, offset_id: MID, add_offset: 0, limit: 50
+      });
+      expect(requestOlderHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask when the page was full (more local history is still there)', async() => {
+      mockStore.getMessagesPage.mockResolvedValueOnce({
+        messages: [mockMessage, {...mockMessage, eventId: 'ev002', mid: MID - 1}],
+        total: 10,
+        offsetIdOffset: 0
+      });
+      await server.handleMethod('messages.getHistory', {
+        peer: {user_id: PEER_ID}, offset_id: MID + 1, add_offset: 0, limit: 2
+      });
+      expect(requestOlderHistory).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for a newer-direction / around-a-message page (add_offset < 0)', async() => {
+      await server.handleMethod('messages.getHistory', {
+        peer: {user_id: PEER_ID}, offset_id: MID, add_offset: -10, limit: 50
+      });
+      expect(requestOlderHistory).not.toHaveBeenCalled();
+    });
+
+    it('covers group history too', async() => {
+      mockGroupStore.getByPeerId.mockResolvedValueOnce({
+        groupId: 'g1', name: 'G', members: [OWN_PUBKEY, PEER_PUBKEY], adminPubkey: OWN_PUBKEY,
+        peerId: -42, createdAt: 1, updatedAt: 1
+      });
+      await server.handleMethod('messages.getHistory', {
+        peer: {chat_id: 42}, offset_id: MID, add_offset: 0, limit: 50
+      });
+      expect(requestOlderHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('never fails the page when the pull throws', async() => {
+      requestOlderHistory.mockImplementation(() => { throw new Error('boom'); });
+      const result = await server.handleMethod('messages.getHistory', {
+        peer: {user_id: PEER_ID}, offset_id: MID, add_offset: 0, limit: 50
+      });
+      expect(result.messages.length).toBe(1);
+    });
+  });
+
   // ─── searchMessages ───────────────────────────────────────────────
 
   describe('messages.search', () => {

@@ -503,12 +503,13 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
             // propagates unchanged into CrdtSync.fetchRemote(), which maps it to
             // `unavailable` and aborts — so a transient relay outage never gets
             // cast into an authoritative "absent" that republishes stale local.
-            queryLatestEvent: (filter: any) => chatAPI.queryLatestEvent(filter) as any,
+            // `opts` (fast read, CrdtSync.reconcile only) passes straight through.
+            queryLatestEvent: (filter: any, opts?: any) => chatAPI.queryLatestEvent(filter, opts) as any,
             // Read side of a sharded domain (read-state only: see the `shard`
             // flag below). Throws when no relay answered, so a cold socket can
             // never be mistaken for "nothing published yet".
-            queryTaggedEvents: (kind: number, tag: string, limit?: number) =>
-              chatAPI.queryTaggedEvents(kind, tag, limit)
+            queryTaggedEvents: (kind: number, tag: string, limit?: number, opts?: any) =>
+              chatAPI.queryTaggedEvents(kind, tag, limit, opts)
           };
           const crdtCrypto = {
             encrypt: (plain: string) => nip44Encrypt(plain, convKey),

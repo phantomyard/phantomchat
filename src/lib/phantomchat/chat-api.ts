@@ -16,7 +16,7 @@ import {syncStep} from './session-sync-recovery';
  */
 
 import {Logger, logger} from '@lib/logger';
-import {NostrRelayPool, PublishResult, DEFAULT_RELAYS, acquireSharedRelayPool, getSharedRelayPool} from './nostr-relay-pool';
+import {NostrRelayPool, PublishResult, DEFAULT_RELAYS, acquireSharedRelayPool, getSharedRelayPool, type RawQueryOptions} from './nostr-relay-pool';
 import {DecryptedMessage, NostrEvent, NOSTR_KIND_P2P_SIGNAL} from './nostr-relay';
 import {OfflineQueue} from './offline-queue';
 import {getMessageStore, StoredMessage} from './message-store';
@@ -641,13 +641,18 @@ export class ChatAPI {
    *
    * Used by FoldersSync and CrdtSync to fetch the latest kind 30078 snapshot
    * authored by the current user.
+   *
+   * `opts.settleAfterFirstEventMs` stops waiting for slow relays once one has
+   * answered with an event (see RawQueryOptions) — the result may then be an
+   * OLDER copy than a slow relay holds. Only CrdtSync.reconcile's local-apply
+   * read uses it; FoldersSync (last-write-wins) must never.
    */
   async queryLatestEvent(filter: {
     kinds: number[];
     '#d'?: string[];
     authors?: string[];
     limit?: number;
-  }): Promise<{kind: number; created_at: number; content: string; tags: string[][]; id?: string} | null> {
+  }, opts: RawQueryOptions = {}): Promise<{kind: number; created_at: number; content: string; tags: string[][]; id?: string} | null> {
     const authors = filter.authors && filter.authors.length > 0 ?
       filter.authors :
       [this.ownId];
@@ -671,7 +676,7 @@ export class ChatAPI {
       }
     }
 
-    const {events, responded, queried} = await this.relayPool.queryRawEventsWithMeta(req);
+    const {events, responded, queried} = await this.relayPool.queryRawEventsWithMeta(req, opts);
     if(!events.length) {
       // Empty result is only a *confirmed absence* if at least one read relay
       // actually ANSWERED the query. isConnected() is not enough: a socket can
@@ -712,12 +717,13 @@ export class ChatAPI {
   async queryTaggedEvents(
     kind: number,
     tag: string,
-    limit = 500
+    limit = 500,
+    opts: RawQueryOptions = {}
   ): Promise<Array<{content: string; created_at: number; tags: string[][]}>> {
     if(!this.relayPool.isConnected()) await this.relayPool.initialize();
     const {events, responded} = await this.relayPool.queryRawEventsWithMeta({
       'kinds': [kind], 'authors': [this.ownId], '#t': [tag], 'limit': limit
-    });
+    }, opts);
     if(!responded) throw new Error(`queryTaggedEvents: no relay answered (${tag})`);
     if(events.length >= limit) throw new Error(`queryTaggedEvents: reached its safety limit (${tag})`);
     return events.map((event) => ({content: event.content, created_at: event.created_at, tags: event.tags}));
@@ -1391,6 +1397,15 @@ export class ChatAPI {
    * connected (the reconnect backfill covers that). Concurrent calls for the
    * same chat share one query. Never throws.
    */
+  /**
+   * The user scrolled to the oldest message this device holds: pull the next
+   * pages of the account-wide history walk now (see
+   * NostrRelayPool.requestOlderHistory). Returns whether a pull started.
+   */
+  requestOlderHistory(): boolean {
+    return this.relayPool.requestOlderHistory?.() ?? false;
+  }
+
   catchUpConversation(peerPubkey: string, force = false): Promise<ChatCatchUpOutcome> {
     if(!peerPubkey || peerPubkey === this.ownId) return Promise.resolve('skipped');
 
