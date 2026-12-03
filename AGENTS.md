@@ -320,3 +320,27 @@ hot-path change and put the numbers in the PR.
   `MessageStore.rekeyConversation`.
 - Live repro: the `phantomchat:0aea…` conversation (Phantom Yard), the busiest
   group inside the relay replay window.
+
+## Session note — 2026-12-03 (PR: fast new-client restore)
+
+- History walks STREAM (`NostrRelayPool.streamRelayWalk`): each page goes to the
+  receive pump as it lands, so one slow relay no longer holds up the chat list.
+  Every walk runs inside `holdWatermarkDuring()`, which gives it its OWN
+  `WalkClaim`: messages that walk delivers park their claim there, and the hold
+  lands it only after THAT walk's evidence is applied and only if no gap is
+  open. Never share one parked maximum across walks or fold live claims into a
+  walk's claim: a walk may only release timestamps it fetched (#522 review).
+  Live deliveries keep the pre-streaming rule (advance unless a gap is open);
+  dropping them is not safe either, since a client without a watermark polls
+  only a short recent window. Never dispatch walk results outside a hold, and
+  never apply evidence after the hold releases.
+- `queryRawEventsWithMeta(filter, {settleAfterFirstEventMs})` stops waiting for
+  stragglers once a relay answered WITH an event; empty answers never settle
+  early (absence needs every relay). Only `CrdtSync.reconcile`'s local-apply read
+  uses it. Anything reconcile publishes goes through `publish()` (full re-read),
+  never `publishMap` over a fast read. FoldersSync (last-write-wins) must never
+  use the fast read.
+- Load-on-scroll: a `messages.getHistory` page in the older direction
+  (`add_offset >= 0`) that comes back short calls `chatAPI.requestOlderHistory()`
+  → `NostrRelayPool.requestOlderHistory()` (throttled, no-op once history is
+  complete). The background drain still runs.

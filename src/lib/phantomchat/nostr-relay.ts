@@ -799,8 +799,15 @@ export class NostrRelay {
    *                 must preserve whatever gap state it already had.
    *
    * Absence of a signal is not the signal.
+   *
+   * `onPage` (optional) is called with each page's decrypted messages the
+   * moment that page lands, so the caller can deliver the newest history while
+   * older pages are still in flight. The returned `messages` still carries
+   * EVERY page (in the same order), so a caller that ignores `onPage` sees no
+   * change. A caller that streams MUST NOT let a streamed message advance its
+   * watermark until the walk's outcome is known (NostrRelayPool's walk hold).
    */
-  async getMessagesPaged(since?: number, startUntil?: number): Promise<{
+  async getMessagesPaged(since?: number, startUntil?: number, onPage?: (messages: DecryptedMessage[]) => void): Promise<{
     messages: DecryptedMessage[];
     outcome: WalkOutcome;
     oldestReached?: number;
@@ -820,6 +827,13 @@ export class NostrRelay {
     for(; page < BACKFILL_MAX_PAGES; page++) {
       const {collected, rawCount, oldest, timedOut} = await this.queryPage(since, until);
       messages.push(...collected);
+      if(onPage && collected.length) {
+        try {
+          onPage(collected);
+        } catch(err) {
+          this.log.error('[NostrRelay] onPage callback threw:', err);
+        }
+      }
 
       // A timed-out page is a partial answer: we cannot tell a short page from a
       // truncated one, so we must not claim either. Hand back what we collected

@@ -7,7 +7,7 @@
  */
 
 import {Logger, logger} from '@lib/logger';
-import {NostrRelay, DecryptedMessage, NostrEvent} from './nostr-relay';
+import {NostrRelay, DecryptedMessage, NostrEvent, type WalkOutcome} from './nostr-relay';
 import {wrapNip17Message, wrapEditV2, wrapNip17Edit, rewrapNip17Message, rewrapV2,
   rewrapV2WithSelf, isLegacyWrap, warmSymmetricKeyCache, UnsignedEvent} from './nostr-crypto';
 import {getNostrWrapClient} from './nostr-wrap-client';
@@ -296,6 +296,23 @@ const GIFTWRAP_FUZZ_WINDOW_SEC = 5 * 60;
 // but the wrap still PERSISTS on the relay — so a periodic PULL recovers it.
 // Dedup by rumor id makes the overlap with the live push free.
 const BACKFILL_POLL_INTERVAL_MS = 15_000;
+// Minimum spacing of on-demand deep-history pulls (requestOlderHistory): a
+// scroll burst at the top of a chat costs one walk, not one per frame.
+export const OLDER_HISTORY_PULL_MIN_INTERVAL_MS = 3_000;
+
+/**
+ * Options for NostrRelayPool.queryRawEventsWithMeta.
+ *
+ * `settleAfterFirstEventMs` — stop waiting for slow relays this long after the
+ * first relay answered with at least one event. Relays still pending are then
+ * dropped (not counted as responded). Only for READS whose result is merged
+ * monotonically and never published back as-is (CrdtSync.reconcile's local
+ * apply): a cut-short read may miss a newer copy on a slow relay. Never use it
+ * for a last-write-wins read or a read that decides what to publish.
+ */
+export interface RawQueryOptions {
+  settleAfterFirstEventMs?: number;
+}
 const RECENT_BACKFILL_WINDOW_SEC = 90;
 const IDB_RELAY_CONFIG_KEY = 'phantomchat-relay-config';
 const LS_LAST_SEEN_KEY = 'phantomchat-last-seen-timestamp';
@@ -306,6 +323,11 @@ const LS_LAST_SEEN_KEY = 'phantomchat-last-seen-timestamp';
 const LS_BACKFILL_GAP_KEY = 'phantomchat-backfill-gap';
 
 // ─── Relay entry (internal) ────────────────────────────────────────
+
+/** Watermark claims parked by ONE streamed walk (see holdWatermarkDuring). */
+interface WalkClaim {
+  max: number;
+}
 
 interface RelayEntry {
   config: RelayConfig;
@@ -400,6 +422,12 @@ export class NostrRelayPool {
   // with no watermark has never proven it saw history, so the poll walks
   // without a lower bound instead of settling for its 90s window (#154).
   private deepWalkCompleted = false;
+  // Walk hold (streamed delivery): see holdWatermarkDuring(). Each walk parks
+  // the claims of the messages IT delivered in its own WalkClaim and releases
+  // them after its own evidence — never a pool-wide shared maximum, which
+  // would let one walk land timestamps it never fetched (#522 review).
+  // Throttle for on-demand deep history pulls (scroll to the top of a chat).
+  private lastOlderHistoryPullAt = 0;
 
   // Identity
   private publicKey: string = '';
@@ -1601,15 +1629,30 @@ export class NostrRelayPool {
       e.instance.getState() === 'connected'
     );
 
-    const pages = await Promise.all(readEntries.map(async(entry) => {
-      try {
-        return await entry.instance.getMessagesPaged(since);
-      } catch(err) {
-        this.log.error('[NostrRelayPool] inbox catch-up failed for:', entry.config.url, err);
-        return null;
-      }
-    }));
+    const before = this.deliveredMessageCount;
+    let completed = 0;
+    let responded = 0;
+    let truncated = false;
+    await this.holdWatermarkDuring(async(claim) => {
+      // Every relay streams its pages into the receive pump as they land; the
+      // walk hold keeps the watermark still until the evidence below is in.
+      const pages = await Promise.all(readEntries.map((entry) =>
+        this.streamRelayWalk(entry, since, undefined, 'inbox catch-up', claim)));
+      ({completed, responded, truncated} = this.tallyCatchUp(pages));
+    });
 
+    return {delivered: this.deliveredMessageCount - before, completed, responded, queried: readEntries.length};
+  }
+
+  /**
+   * Evidence of one catchUpInbox pass. Raises the gap (holding the watermark)
+   * when any walk ran out of pages or timed out mid-walk with partial results.
+   * Called INSIDE the walk hold, so the raise lands before the hold releases
+   * the watermark over the streamed messages.
+   */
+  private tallyCatchUp(
+    pages: Array<{messages: DecryptedMessage[]; outcome?: string} | null>
+  ): {completed: number; responded: number; truncated: boolean} {
     let completed = 0;
     let responded = 0;
     let truncated = false;
@@ -1636,15 +1679,123 @@ export class NostrRelayPool {
       this.persistGapState();
     }
 
-    const before = this.deliveredMessageCount;
-    for(const page of pages) {
-      if(!page) continue;
-      for(const msg of this.prioritizeCatchUp(page.messages)) {
-        await this.handleIncomingMessage(msg);
+    return {completed, responded, truncated};
+  }
+
+  /**
+   * Run one relay's paged walk, delivering each page through the receive pump
+   * AS IT LANDS (newest first) instead of after every relay has answered.
+   * Fetching and delivery overlap: page N+1 is in flight while page N is
+   * being dispatched; delivery stays in page order within the relay.
+   *
+   * MUST run inside holdWatermarkDuring(): streamed delivery happens before
+   * the walk's outcome is known, and only the hold stops it from advancing
+   * the watermark over a range a truncated walk never finished.
+   *
+   * Resolves only after every page it fetched has been delivered. A relay
+   * implementation that never calls `onPage` (or a page whose callback
+   * failed) is covered: whatever the walk returned beyond what was streamed is
+   * delivered at the end — the claim gate drops anything already seen.
+   */
+  private async streamRelayWalk(
+    entry: RelayEntry,
+    since: number | undefined,
+    resumeFrom: number | undefined,
+    label: string,
+    claim: WalkClaim
+  ): Promise<{messages: DecryptedMessage[]; outcome?: WalkOutcome; oldestReached?: number} | null> {
+    let streamed = 0;
+    let tail: Promise<void> = Promise.resolve();
+    const deliver = (batch: DecryptedMessage[]) => {
+      tail = tail.then(async() => {
+        const before = this.deliveredMessageCount;
+        try {
+          for(const msg of this.prioritizeCatchUp(batch)) {
+            await this.handleIncomingMessage(msg, claim);
+          }
+        } catch(err) {
+          this.log.error('[NostrRelayPool]', label, 'delivery failed for:', entry.config.url, err);
+        }
+        // Per-page progress: the chat list converges page by page instead of
+        // once at the end of the slowest relay's walk.
+        this.notifyBackfillProgress(before);
+      });
+    };
+
+    let page: {messages: DecryptedMessage[]; outcome?: WalkOutcome; oldestReached?: number} | null = null;
+    try {
+      page = await entry.instance.getMessagesPaged(since, resumeFrom, (messages) => {
+        streamed += messages.length;
+        deliver(messages);
+      });
+    } catch(err) {
+      this.log.error('[NostrRelayPool]', label, 'failed for:', entry.config.url, err);
+    }
+    if(page && page.messages.length > streamed) {
+      deliver(page.messages.slice(streamed));
+    }
+    await tail;
+    return page;
+  }
+
+  /**
+   * Run a walk (fetch + streamed delivery + evidence) with ITS claims held.
+   *
+   * Walks hand each page to the receive pump the moment it lands instead of
+   * waiting for every relay to finish — a slow relay must not hold the chat
+   * list hostage. But dispatch is what advances the watermark, and a walk's
+   * outcome (exhausted / truncated / unknown) is only known at its END. So
+   * the claim of every message THIS walk delivers is parked in its own
+   * `claim`, and released after `work` has applied the walk's evidence —
+   * only if no gap is open by then.
+   *
+   * That is exactly the old "evidence first, then dispatch" order, per walk:
+   * - Only this walk's own messages are released, so the claim never exceeds
+   *   the range this walk fetched. Live messages and other walks' messages
+   *   never ride along — they follow their own rule (live: advance unless a
+   *   gap is open; other walks: their own release).
+   * - Overlapping walks release independently: a truncated walk that ends
+   *   with the gap open discards its claims, exactly as the old code
+   *   dispatched them without advancing; a later exhausting walk can't
+   *   resurrect them.
+   *
+   * `work` MUST apply its walk evidence before it resolves.
+   */
+  private async holdWatermarkDuring(work: (claim: WalkClaim) => Promise<void>): Promise<void> {
+    const claim: WalkClaim = {max: 0};
+    try {
+      await work(claim);
+    } finally {
+      // An open gap means older wraps are still unfetched — the old code never
+      // advanced while gapOpen either.
+      if(!this.backfillGapOpen && claim.max > this.lastSeenTimestamp) {
+        this.lastSeenTimestamp = claim.max;
+        localStorage.setItem(LS_LAST_SEEN_KEY, String(this.lastSeenTimestamp));
       }
     }
+  }
 
-    return {delivered: this.deliveredMessageCount - before, completed, responded, queried: readEntries.length};
+  /**
+   * On-demand deep history: the user scrolled to the top of what this device
+   * holds. Gift wraps are addressed to the account, not to a chat, so "this
+   * chat's older messages" can only come from the account-wide history walk —
+   * pull its next pages NOW instead of waiting for the next poll tick.
+   *
+   * No-op once a walk has reached the bottom of the history (nothing older is
+   * left to fetch) and while not subscribed; throttled so a scroll burst costs
+   * one walk. The background drain keeps running either way: this only moves
+   * the next resume forward. Never throws.
+   */
+  requestOlderHistory(now: number = Date.now()): boolean {
+    if(!this.isSubscribedFlag) return false;
+    if(this.deepWalkCompleted && !this.backfillGapOpen) return false;
+    if(now - this.lastOlderHistoryPullAt < OLDER_HISTORY_PULL_MIN_INTERVAL_MS) return false;
+    this.lastOlderHistoryPullAt = now;
+    this.log('[NostrRelayPool] older history requested - pulling the next history pages now');
+    void this.backfillRecent().catch((err) => {
+      this.log.error('[NostrRelayPool] on-demand history pull failed:', err);
+    });
+    return true;
   }
 
   /**
@@ -1669,7 +1820,10 @@ export class NostrRelayPool {
    * stale socket is still flagged connected. Callers must not seed/publish
    * stale local state off a zero-responded read.
    */
-  async queryRawEventsWithMeta(filter: Record<string, unknown>): Promise<{events: NostrEvent[]; responded: number; queried: number}> {
+  async queryRawEventsWithMeta(
+    filter: Record<string, unknown>,
+    opts: RawQueryOptions = {}
+  ): Promise<{events: NostrEvent[]; responded: number; queried: number; partial: boolean}> {
     const readEntries = this.relayEntries.filter(e =>
       e.config.read && this.enabled.get(e.config.url) !== false
     );
@@ -1677,10 +1831,18 @@ export class NostrRelayPool {
     const seenIds = new Set<string>();
     const results: NostrEvent[] = [];
     let responded = 0;
+    let closed = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let releaseEarly: (() => void) | undefined;
+    const early = new Promise<void>((resolve) => { releaseEarly = resolve; });
+    const settleMs = opts.settleAfterFirstEventMs;
 
     const promises = readEntries.map(async(entry) => {
       try {
         const events = await entry.instance.queryRawEvents(filter);
+        // A straggler answering after an early settle is ignored entirely —
+        // it neither counts as responded nor mutates the returned arrays.
+        if(closed) return;
         responded++;
         for(const ev of events) {
           if(ev.id && !seenIds.has(ev.id)) {
@@ -1688,13 +1850,28 @@ export class NostrRelayPool {
             results.push(ev);
           }
         }
+        // Early settle starts only once a relay has answered WITH an event.
+        // Empty answers never start it: "nothing there" is an authoritative
+        // absence callers may seed from, so it still needs every relay.
+        if(settleMs !== undefined && results.length > 0 && settleTimer === undefined) {
+          settleTimer = setTimeout(() => releaseEarly?.(), settleMs);
+        }
       } catch(err) {
+        if(closed) return;
         this.log.error('[NostrRelayPool] queryRawEvents failed for:', entry.config.url, err);
       }
     });
 
-    await Promise.all(promises);
-    return {events: results, responded, queried: readEntries.length};
+    const winner = await Promise.race([
+      Promise.all(promises).then(() => 'all' as const),
+      early.then(() => 'early' as const)
+    ]);
+    closed = true;
+    if(settleTimer !== undefined) clearTimeout(settleTimer);
+    // `partial` = settled early with relays still pending — NOT "some relay
+    // failed" (that is `responded < queried` on a full wait, as before).
+    const partial = winner === 'early' && responded < readEntries.length;
+    return {events: results.slice(), responded, queried: readEntries.length, partial};
   }
 
   subscribeMessages(): void {
@@ -2401,7 +2578,7 @@ export class NostrRelayPool {
     })();
   }
 
-  private async handleIncomingMessage(msg: DecryptedMessage): Promise<void> {
+  private async handleIncomingMessage(msg: DecryptedMessage, walkClaim?: WalkClaim): Promise<void> {
     // Dedup check
     if(this.seenIds.has(msg.id)) {
       return;
@@ -2417,7 +2594,7 @@ export class NostrRelayPool {
       this.seenIds.delete(evicted);
     }
 
-    await this.dispatchMessage(msg);
+    await this.dispatchMessage(msg, walkClaim);
   }
 
   /**
@@ -2426,7 +2603,7 @@ export class NostrRelayPool {
    * (deferUndelivered) can be re-dispatched at attach time WITHOUT passing
    * through the dedup gate again — its id was claimed on first sight.
    */
-  private async dispatchMessage(msg: DecryptedMessage): Promise<void> {
+  private async dispatchMessage(msg: DecryptedMessage, walkClaim?: WalkClaim): Promise<void> {
     // Presence PING/PONG interception. These ride the gift-wrap path but are
     // control envelopes, not chat: route them to the presence callback and stop
     // — they must never reach onMessageCb (no bubble, no auto-add, no delivery
@@ -2596,7 +2773,17 @@ export class NostrRelayPool {
       }
     }
 
-    if(msg.timestamp > this.lastSeenTimestamp && !this.backfillGapOpen) {
+    if(walkClaim) {
+      // Delivered by a streamed walk whose outcome is not known yet: park the
+      // claim on THAT walk, whatever the gap state is now — the walk may yet
+      // open the gap (truncated) or close it (exhausted).
+      // holdWatermarkDuring() lands it after that walk's evidence, only if no
+      // gap is open then. Live (and deferred) deliveries pass no claim and
+      // keep the pre-streaming rule below exactly — dropping their claim is
+      // NOT conservative: a client with no watermark polls only a short
+      // recent window and can skip a missed wrap.
+      if(msg.timestamp > walkClaim.max) walkClaim.max = msg.timestamp;
+    } else if(msg.timestamp > this.lastSeenTimestamp && !this.backfillGapOpen) {
       this.lastSeenTimestamp = msg.timestamp;
       localStorage.setItem(LS_LAST_SEEN_KEY, String(this.lastSeenTimestamp));
     }
@@ -2990,8 +3177,9 @@ export class NostrRelayPool {
    * re-fetching the same newest page forever.
    *
    * Same discipline as the catch-up poll: PAGED (so truncation is visible),
-   * evidence applied BEFORE dispatch (so the newest message of a partial walk
-   * cannot drag the watermark over wraps nobody fetched), and serialized
+   * evidence applied before the walk hold releases the watermark (so the
+   * newest message of a partial walk cannot drag it over wraps nobody
+   * fetched), and serialized
    * against the poll through the shared in-flight guard.
    */
   private async backfill(): Promise<void> {
@@ -3002,25 +3190,14 @@ export class NostrRelayPool {
     const since = this.walkSince(this.catchUpSince(), resumeFrom);
     this.lastCatchUpAt = Date.now();
 
-    const pages = await Promise.all(readEntries.map(async(entry) => {
-      try {
-        return await entry.instance.getMessagesPaged(since, resumeFrom);
-      } catch(err) {
-        this.log.error('[NostrRelayPool] backfill failed for:', entry.config.url, err);
-        return null;
-      }
-    }));
-
-    this.applyWalkEvidence(pages);
-
-    const before = this.deliveredMessageCount;
-    for(const page of pages) {
-      if(!page) continue;
-      for(const msg of this.prioritizeCatchUp(page.messages)) {
-        await this.handleIncomingMessage(msg);
-      }
-    }
-    this.notifyBackfillProgress(before);
+    // Streamed: each relay's pages reach the chat list as they land, so the
+    // newest history paints without waiting for the slowest relay. The walk
+    // hold keeps the watermark still until applyWalkEvidence has run.
+    await this.holdWatermarkDuring(async(claim) => {
+      const pages = await Promise.all(readEntries.map((entry) =>
+        this.streamRelayWalk(entry, since, resumeFrom, 'backfill', claim)));
+      this.applyWalkEvidence(pages);
+    });
   }
 
   /**
@@ -3035,29 +3212,19 @@ export class NostrRelayPool {
     const resumeFrom = this.backfillCursor;
     const since = this.walkSince(this.catchUpSince(), resumeFrom);
     this.log('[NostrRelayPool] reconnect backfill for', entry.config.url, 'since', since ?? '(all)');
-    let page: {messages: DecryptedMessage[]; outcome?: string; oldestReached?: number} | null = null;
-    try {
-      page = await entry.instance.getMessagesPaged(since, resumeFrom);
-    } catch(err) {
-      this.log.error('[NostrRelayPool] reconnect backfill failed for:', entry.config.url, err);
-    }
-
-    // Evidence before dispatch, same as every other walk: this one is paged
-    // too, so it can hit the page cap on a wide idle gap and must not let its
-    // newest message advance the watermark over the rest.
-    //
-    // RAISE ONLY. One relay closing ITS idle gap is not proof that the pool's
-    // deep gap is closed — this walk runs concurrently with the startup walk
-    // and the poll, on one relay, over a range it did not choose. Letting it
-    // clear would drop a resume cursor another walk is still draining. The
-    // poll owns clearing.
-    this.applyWalkEvidence([page], {mayClear: false});
-
-    const before = this.deliveredMessageCount;
-    for(const msg of this.prioritizeCatchUp(page?.messages ?? [])) {
-      await this.handleIncomingMessage(msg);
-    }
-    this.notifyBackfillProgress(before);
+    await this.holdWatermarkDuring(async(claim) => {
+      const page = await this.streamRelayWalk(entry, since, resumeFrom, 'reconnect backfill', claim);
+      // Evidence before the hold releases, same as every other walk: this one
+      // is paged too, so it can hit the page cap on a wide idle gap and must
+      // not let its newest message advance the watermark over the rest.
+      //
+      // RAISE ONLY. One relay closing ITS idle gap is not proof that the
+      // pool's deep gap is closed — this walk runs concurrently with the
+      // startup walk and the poll, on one relay, over a range it did not
+      // choose. Letting it clear would drop a resume cursor another walk is
+      // still draining. The poll owns clearing.
+      this.applyWalkEvidence([page], {mayClear: false});
+    });
   }
 
   private startRecovery(): void {
@@ -3122,9 +3289,10 @@ export class NostrRelayPool {
    * Everything else is ignorance — leave the state exactly as it was and look
    * again next tick. Absence of a signal is not the signal.
    *
-   * MUST be called BEFORE any of the walk's messages are dispatched: dispatch
-   * is what advances the watermark, so raising the freeze afterwards lets the
-   * newest message of a partial walk move it on its way past.
+   * MUST be called before the walk's messages can advance the watermark —
+   * i.e. inside holdWatermarkDuring(), which parks every claim a streamed
+   * delivery makes until this has run. Raising the freeze after the watermark
+   * moved lets the newest message of a partial walk drag it past the gap.
    */
   private applyWalkEvidence(
     pages: Array<{outcome?: string; oldestReached?: number} | null>,
@@ -3282,26 +3450,19 @@ export class NostrRelayPool {
       // mobile for no benefit — the pages are only USED once all of them are in
       // (fetch-everything-first, then decide, then dispatch), so per-relay
       // latency was never on the critical path.
-      const pages: Array<any> = [];
-      for(const entry of readEntries) {
-        try {
-          pages.push(await entry.instance.getMessagesPaged(since, resumeFrom));
-        } catch(err) {
-          this.log.error('[NostrRelayPool] catch-up poll failed for:', entry.config.url, err);
-          pages.push(null);
+      //
+      // Pages are still DELIVERED as they land (streamRelayWalk): on a deep
+      // drain that is what puts the next 2,000 messages on screen without
+      // waiting for the last relay of the tick. The walk hold keeps "decide
+      // before the watermark moves" intact — nothing advances it until
+      // applyWalkEvidence has run.
+      await this.holdWatermarkDuring(async(claim) => {
+        const pages: Array<any> = [];
+        for(const entry of readEntries) {
+          pages.push(await this.streamRelayWalk(entry, since, resumeFrom, 'catch-up poll', claim));
         }
-      }
-
-      this.applyWalkEvidence(pages);
-
-      const before = this.deliveredMessageCount;
-      for(const page of pages) {
-        if(!page) continue;
-        for(const msg of this.prioritizeCatchUp(page.messages)) {
-          await this.handleIncomingMessage(msg);
-        }
-      }
-      this.notifyBackfillProgress(before);
+        this.applyWalkEvidence(pages);
+      });
 
       // The since-walk above can only reach wraps ABOVE the watermark. Anything
       // we released that now sits below it is invisible to that walk by

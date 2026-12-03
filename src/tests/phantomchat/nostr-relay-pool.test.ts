@@ -834,7 +834,7 @@ describe('NostrRelayPool', () => {
       // Backfill subtracts a small fuzz window (clock skew / out-of-order slack)
       // from lastSeen. Backdating was removed, so this is minutes, not 48h:
       // 5*60 = 300s → 1700000000 - 300 = 1699999700.
-      expect(pagedSpy).toHaveBeenCalledWith(1700000000 - 5 * 60, undefined);
+      expect(pagedSpy).toHaveBeenCalledWith(1700000000 - 5 * 60, undefined, expect.any(Function));
       pagedSpy.mockRestore();
     });
 
@@ -855,7 +855,7 @@ describe('NostrRelayPool', () => {
       await pool.initialize();
 
       // `since: undefined` = no lower bound = all history.
-      expect(pagedSpy).toHaveBeenCalledWith(undefined, undefined);
+      expect(pagedSpy).toHaveBeenCalledWith(undefined, undefined, expect.any(Function));
       pagedSpy.mockRestore();
       pool.disconnect();
     });
@@ -965,7 +965,7 @@ describe('NostrRelayPool', () => {
       // {since: watermark, until: cursor} would be an inverted range — the relay
       // answers short, the walk reads as 'exhausted', and the gap clears over
       // the very wraps it was protecting.
-      expect(pagedSpy).toHaveBeenCalledWith(undefined, 1700005000);
+      expect(pagedSpy).toHaveBeenCalledWith(undefined, 1700005000, expect.any(Function));
 
       // Still frozen, cursor advanced downward: the tail drains across ticks.
       expect(JSON.parse(localStorage.getItem('phantomchat-backfill-gap')!)).toEqual({

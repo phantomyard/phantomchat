@@ -32,6 +32,25 @@ export type CrdtSyncEvent = {
  * headroom for the JSON envelope and matches the account-catalog shard budget.
  */
 export const MAX_SNAPSHOT_PLAINTEXT_BYTES = 24000;
+
+/** Options a fast (straggler-tolerant) relay read passes to the transport. */
+export type FastReadOptions = {settleAfterFirstEventMs?: number};
+
+/**
+ * How long reconcile's read waits for slower relays once ONE relay has
+ * answered with a snapshot. Boot holds the splash on the first reconcile, so
+ * the slowest relay (up to its 10s query timeout) used to set the splash time.
+ *
+ * Safe ONLY because of what reconcile does with that read: merge it into the
+ * local view and apply LOCALLY. The merge is a union with durable tombstones
+ * (mergeMaps; #180 rule 12) or max-wins (read-state), so a possibly-older
+ * remote copy can add facts but never remove one. Anything reconcile then
+ * PUBLISHES goes through publish(), which re-reads every relay in full before
+ * writing — a fast read never decides what replaces a relay's snapshot. An
+ * empty answer never settles early either (see RawQueryOptions), so `absent`
+ * (which seeds the relay from local) is still a full read.
+ */
+export const RECONCILE_FAST_READ_SETTLE_MS = 1_500;
 /** Shard cap: a map needing more than this is a bug, not a busy account. */
 export const MAX_SHARDS = 64;
 
@@ -109,7 +128,8 @@ export type CrdtSyncDeps<T> = {
      * `unavailable` and a `null` to `absent`, and only `absent` seeds from local.
      */
     queryLatestEvent: (
-      filter: {kinds: number[], '#d': string[], limit: number}
+      filter: {kinds: number[], '#d': string[], limit: number},
+      opts?: FastReadOptions
     ) => Promise<{kind: number, created_at: number, content: string} | null>;
     /**
      * Every event of `kind` carrying tag `['t', tag]` from this user — the read
@@ -119,7 +139,8 @@ export type CrdtSyncDeps<T> = {
     queryTaggedEvents?: (
       kind: number,
       tag: string,
-      limit?: number
+      limit?: number,
+      opts?: FastReadOptions
     ) => Promise<Array<{content: string, created_at: number, tags: string[][]}>>;
   };
 
@@ -260,7 +281,9 @@ export class CrdtSync<T> {
       return 'failed';
     }
 
-    const remote = await step(this.fetchRemote());
+    // Fast read (see RECONCILE_FAST_READ_SETTLE_MS): used ONLY for the local
+    // apply below; every publish from here re-reads in full via publish().
+    const remote = await step(this.fetchRemote({settleAfterFirstEventMs: RECONCILE_FAST_READ_SETTLE_MS}));
 
     if(remote.status === 'unavailable') {
       // Relay unreachable, or a snapshot exists but we couldn't read it.
@@ -315,8 +338,11 @@ export class CrdtSync<T> {
 
     signal?.throwIfAborted();
     if(remoteChanged || versionChanged) {
-      await this.publishMap(merged);
-      return 'merged-applied-and-published';
+      // NOT publishMap(merged): `remoteMap` came from a fast read that may
+      // have skipped a slow relay holding a newer snapshot, and a blind
+      // write would replace it there. publish() re-reads EVERY relay, merges
+      // again and verifies — the same path a local edit takes.
+      return (await this.publish()) ? 'merged-applied-and-published' : 'failed';
     }
 
     return 'merged-applied';
@@ -516,7 +542,7 @@ export class CrdtSync<T> {
    * most dangerous case: it may be newer than ours, so treat it as unavailable
    * and leave it untouched rather than clobber it with stale local data.
    */
-  private async fetchRemote(): Promise<RemoteFetch<T>> {
+  private async fetchRemote(fast?: FastReadOptions): Promise<RemoteFetch<T>> {
     const merge = this.deps.merge ?? mergeMaps;
     let map: SyncMap<T> = {};
     let version: number | undefined;
@@ -525,7 +551,9 @@ export class CrdtSync<T> {
     if(this.deps.shard && this.deps.chatAPI.queryTaggedEvents) {
       let shards;
       try {
-        shards = await this.deps.chatAPI.queryTaggedEvents(this.kind, this.deps.dTag);
+        shards = fast ?
+          await this.deps.chatAPI.queryTaggedEvents(this.kind, this.deps.dTag, undefined, fast) :
+          await this.deps.chatAPI.queryTaggedEvents(this.kind, this.deps.dTag);
       } catch(err) {
         console.warn(this.tag, 'relay shard query failed', err);
         return {status: 'unavailable'};
@@ -551,11 +579,14 @@ export class CrdtSync<T> {
     // fact.
     let ev;
     try {
-      ev = await this.deps.chatAPI.queryLatestEvent({
+      const filter = {
         'kinds': [this.kind],
         '#d': [this.deps.dTag],
         'limit': 1
-      });
+      };
+      ev = fast ?
+        await this.deps.chatAPI.queryLatestEvent(filter, fast) :
+        await this.deps.chatAPI.queryLatestEvent(filter);
     } catch(err) {
       console.warn(this.tag, 'relay query failed', err);
       return {status: 'unavailable'};
