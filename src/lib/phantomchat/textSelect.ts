@@ -15,6 +15,8 @@
  * Card buttons and inputs stay unselectable (_openuiCard.scss); only text is.
  */
 
+import {hasCard, summaryText} from '@lib/phantomchat/openui/wire';
+
 export const TEXT_SELECTING_CLASS = 'pc-text-selecting';
 
 let endCurrent: (() => void) | undefined;
@@ -137,4 +139,14 @@ export function openTextSelectSheet(text: string, doc: Document = document): HTM
   });
   doc.body.append(sheet);
   return sheet;
+}
+
+/**
+ * What the menu's Copy puts on the clipboard for a card message: the visible
+ * text (summary + card text), never the ```openui source. `undefined` for a
+ * message with no card, so the normal copy path runs.
+ */
+export function cardCopyText(messageText: string | undefined, bubble: Element | null | undefined): string | undefined {
+  if(!messageText || !hasCard(messageText)) return undefined;
+  return bubbleSelectableText(bubble, summaryText(messageText));
 }
