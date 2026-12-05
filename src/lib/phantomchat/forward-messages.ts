@@ -2,6 +2,14 @@ import makeError from '@helpers/makeError';
 import type {StoredMessage} from './message-store';
 import {healStoredFileRow} from './phantomchat-media-shape';
 import type {fetchAndDecryptPhantomChatFile} from './phantomchat-file-fetch';
+import {markCardsForwarded, stripActionMarker} from './openui/wire';
+
+/** What a forwarded copy says: a card's actions are switched off (its fence is
+ * relabelled, openui/wire.ts) and a card-click's hidden action line is dropped,
+ * so nothing forwarded can act on a phantom in the chat it lands in. */
+export function forwardedText(text: string): string {
+  return text ? markCardsForwarded(stripActionMarker(text)) : text;
+}
 
 export interface ForwardContent {
   text: string;
@@ -89,10 +97,11 @@ export async function forwardPhantomChatMessages(
   try {
     for(const mid of ordered) {
       const content = await deps.load(mid);
+      const text = forwardedText(content.text);
       if(content.blob) {
-        await deps.sendFile(content, dropCaptions ? '' : content.text);
+        await deps.sendFile(content, dropCaptions ? '' : text);
       } else {
-        await deps.sendText(content.text);
+        await deps.sendText(text);
       }
       sent++;
     }

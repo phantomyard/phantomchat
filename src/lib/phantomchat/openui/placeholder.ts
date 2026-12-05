@@ -8,7 +8,7 @@
 
 import type {CardActionPayload} from './wire';
 
-export function buildCardPlaceholder(source: string): HTMLElement {
+export function buildCardPlaceholder(source: string, opts: {forwarded?: boolean} = {}): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.classList.add('openui-card-host');
   const pre = document.createElement('pre');
@@ -16,9 +16,10 @@ export function buildCardPlaceholder(source: string): HTMLElement {
   pre.textContent = source;
   wrapper.append(pre);
 
-  void Promise.all([import('./render'), import('./actions')]).then(([{renderCard}, {sendCardAction}]) => {
+  void Promise.all([import('./render'), import('./actions')]).then(([{renderCard, FORWARDED_NOTE}, {sendCardAction}]) => {
     const card = renderCard(source, {
-      onAction: (payload: CardActionPayload, readable: string) => sendCardAction(wrapper, payload, readable)
+      onAction: (payload: CardActionPayload, readable: string) => sendCardAction(wrapper, payload, readable),
+      ...(opts.forwarded ? {inert: FORWARDED_NOTE} : {})
     });
     if(card) {
       wrapper.replaceChildren(card);

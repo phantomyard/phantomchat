@@ -30,7 +30,13 @@ export type CardContext = {
   openUrl?: (url: string) => void;
   /** Touch layout (bottom-sheet forms). Defaults to a (pointer: coarse) query. */
   coarse?: boolean;
+  /** Draw the card with its buttons and form OFF, showing this note instead
+   * (a forwarded card: its actions belong to another chat's phantom). */
+  inert?: string;
 };
+
+/** The note on a card whose actions are off because it was forwarded. */
+export const FORWARDED_NOTE = 'Forwarded \u2014 buttons and forms are off';
 
 type Node = {type?: string; typeName?: string; props?: Record<string, any>} | null | undefined;
 
@@ -85,7 +91,21 @@ export function renderCard(source: string, ctx: CardContext): HTMLElement | null
   const body = renderNode(root, state, ctx, coarse);
   if(!body) return null;
   wrap.append(body);
+  if(ctx.inert) makeInert(wrap, ctx.inert);
   return wrap;
+}
+
+/** Switch every action control off and say why. A disabled control fires no
+ * click, and the form's submit handler bails while its submit is disabled
+ * (so Enter in a field cannot send either; the fields are off too). Links stay: they
+ * act on nothing and still ask before opening. */
+function makeInert(wrap: HTMLElement, note: string): void {
+  wrap.classList.add('is-inert');
+  wrap.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button.openui-button, [data-openui-field]').forEach((c) => {
+    c.disabled = true;
+  });
+  const n = el('div', 'openui-card-inert-note', note);
+  wrap.prepend(n);
 }
 
 function renderChildren(children: unknown, state: {nodes: number, title: string}, ctx: CardContext, coarse: boolean): HTMLElement[] {

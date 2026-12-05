@@ -84,6 +84,7 @@ class AppSelection extends EventListenerBase<{
   protected managers: AppManagers;
 
   protected onTouchLongPress: (e: Event) => void;
+  protected touchLongPressSelects?: boolean;
 
   constructor(options: {
     managers: AppManagers,
@@ -94,7 +95,8 @@ class AppSelection extends EventListenerBase<{
     targetLookupClassName: string,
     lookupBetweenParentClassName: string,
     lookupBetweenElementsQuery: string,
-    onTouchLongPress?: AppSelection['onTouchLongPress']
+    onTouchLongPress?: AppSelection['onTouchLongPress'],
+    touchLongPressSelects?: boolean
   }) {
     super(false);
 
@@ -123,6 +125,13 @@ class AppSelection extends EventListenerBase<{
         if(!this.isSelecting) return;
         this.selectedText = getSelectedText();
       });
+
+      // PhantomChat: long-press opens the message MENU (chat/contextMenu.ts),
+      // it no longer drops straight into multi-select; "Select" in that menu
+      // does. Kept opt-in for any future selection surface that wants it.
+      if(!this.touchLongPressSelects) {
+        return;
+      }
 
       attachContextMenuListener({
         element: listenElement,

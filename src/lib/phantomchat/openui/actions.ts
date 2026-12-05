@@ -23,6 +23,9 @@ export async function sendCardAction(cardEl: HTMLElement, payload: CardActionPay
   const bubble = cardEl.closest<HTMLElement>('.bubble');
   const peerId = chat?.peerId;
   if(!chat || !peerId || !bubble) throw new Error('card is not in an open chat');
+  // A card in a message I sent (pasted or forwarded source) was drawn by no
+  // phantom in this chat: its actions have nowhere to go.
+  if(bubble.classList.contains('is-out')) throw new Error('card in your own message has no phantom to answer');
   let line = readable;
   if(isGroupPeer(Number(peerId))) {
     const message = apiManagerProxy.getMessageByPeer(peerId, +bubble.dataset.mid) as any;
