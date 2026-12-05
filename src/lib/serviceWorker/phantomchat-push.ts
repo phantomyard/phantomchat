@@ -12,6 +12,7 @@
 
 declare const self: ServiceWorkerGlobalScope;
 
+import {summaryText} from '@lib/phantomchat/openui/wire';
 import {
   AGGREGATION_WINDOW_MS,
   AggregationEntry,
@@ -81,7 +82,8 @@ async function tryDecrypt(payload: PhantomChatPushPayload): Promise<DecryptedRum
   const rumor = unwrapNip17Message(evt, privkeyBytes);
   if(!rumor) return null;
   const senderName = await resolveSenderName(rumor.pubkey);
-  const text = typeof rumor.content === 'string' ? rumor.content : '';
+  // A card reads as its summary; a card action as its readable line.
+  const text = summaryText(typeof rumor.content === 'string' ? rumor.content : '');
   return {
     senderPubkey: rumor.pubkey,
     senderName: senderName || shortenPubkey(rumor.pubkey),

@@ -8,6 +8,8 @@
  * Falls back to legacy NIP-17 wrap if v2 fails (backward compat).
  * The key never leaves the same-origin worker (the page already holds it).
  */
+// Every chat message this app sends advertises that it can draw cards.
+import {capsTag} from './openui/wire';
 import {wrapNip17Message, wrapV2, type NTNostrEvent, type UnsignedEvent} from './nostr-crypto';
 
 const ctx = self as any as DedicatedWorkerGlobalScope;
@@ -35,7 +37,7 @@ ctx.addEventListener('message', (e: MessageEvent) => {
   }
 
   // PhantomChat v2: use AES-256-GCM (fast, no ephemeral key)
-  wrapV2(senderSk, recipientPubHex, plaintext, replyTo).then(
+  wrapV2(senderSk, recipientPubHex, plaintext, replyTo, [capsTag()]).then(
     ({event, selfEvent, rumorId, rumor}) => {
       ctx.postMessage({
         id,
@@ -53,7 +55,7 @@ ctx.addEventListener('message', (e: MessageEvent) => {
     (err) => {
       // Fallback: try legacy NIP-17 wrap if v2 fails
       try {
-        const result = wrapNip17Message(senderSk!, recipientPubHex, plaintext, replyTo);
+        const result = wrapNip17Message(senderSk!, recipientPubHex, plaintext, replyTo, [capsTag()]);
         ctx.postMessage({
           id,
           wraps: result.wraps,

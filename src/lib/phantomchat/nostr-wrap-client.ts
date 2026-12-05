@@ -14,6 +14,8 @@
  *
  * `wrapNip17Message` is a pure function, so re-running it is safe.
  */
+// Every chat message this app sends advertises that it can draw cards.
+import {capsTag} from './openui/wire';
 import {wrapNip17Message, wrapV2, type NTNostrEvent, type UnsignedEvent} from './nostr-crypto';
 
 type WrapResult = {
@@ -112,7 +114,7 @@ class NostrWrapClient {
 
   private wrapSync(entry: PendingEntry): void {
     // Use v2 (AES-256-GCM) with fallback to legacy NIP-17
-    wrapV2(entry.sk, entry.recipientPubHex, entry.plaintext, entry.replyTo).then(
+    wrapV2(entry.sk, entry.recipientPubHex, entry.plaintext, entry.replyTo, [capsTag()]).then(
       ({event, selfEvent, rumorId, rumor}) => {
         entry.resolve({
           wraps: [event, selfEvent] as unknown as NTNostrEvent[],
@@ -126,7 +128,7 @@ class NostrWrapClient {
       () => {
         // Fallback to legacy NIP-17 if v2 fails
         try {
-          const result = wrapNip17Message(entry.sk, entry.recipientPubHex, entry.plaintext, entry.replyTo);
+          const result = wrapNip17Message(entry.sk, entry.recipientPubHex, entry.plaintext, entry.replyTo, [capsTag()]);
           entry.resolve(result);
         } catch(err) {
           entry.reject(err as Error);
@@ -149,7 +151,7 @@ class NostrWrapClient {
 
     if(!this.workerUsable || !this.worker) {
       // No worker — use v2 directly with legacy fallback
-      return wrapV2(sk, recipientPubHex, plaintext, replyTo).then(
+      return wrapV2(sk, recipientPubHex, plaintext, replyTo, [capsTag()]).then(
         ({event, selfEvent, rumorId, rumor}) => ({
           wraps: [event, selfEvent] as unknown as NTNostrEvent[],
           rumorId,
@@ -160,7 +162,7 @@ class NostrWrapClient {
         () => {
           // Fallback to legacy NIP-17 if v2 fails
           try {
-            return Promise.resolve(wrapNip17Message(sk, recipientPubHex, plaintext, replyTo));
+            return Promise.resolve(wrapNip17Message(sk, recipientPubHex, plaintext, replyTo, [capsTag()]));
           } catch(err) {
             return Promise.reject(err);
           }
