@@ -68,41 +68,109 @@ export class CardActionTooLargeError extends Error {
   }
 }
 
-const jsonBytes = (o: unknown) => new TextEncoder().encode(JSON.stringify(o)).length;
+const enc = new TextEncoder();
+const jsonBytes = (o: unknown) => enc.encode(JSON.stringify(o)).length;
+/** Bytes a string adds inside JSON (escapes included, quotes excluded). */
+const valueBytes = (s: string) => jsonBytes(s) - 2;
+const ELLIPSIS = '\u2026';
+const ELLIPSIS_BYTES = 3;
+/** Fewest bytes of a shortened answer we keep (plus the ellipsis); below this we refuse. */
+const MIN_KEPT_BYTES = 16;
+
+/** Longest code-point-safe prefix of `s` that adds at most `budget` JSON bytes. */
+function prefixWithin(s: string, budget: number): string {
+  let out = '';
+  let used = 0;
+  for(const ch of s) {
+    const b = valueBytes(ch);
+    if(used + b > budget) break;
+    out += ch;
+    used += b;
+  }
+  return out;
+}
+
+/** `s` cut to at most `units` UTF-16 units, code-point safe, ending in an ellipsis. */
+function clipUnits(s: string, units: number): string {
+  let out = '';
+  for(const ch of s) {
+    if(out.length + ch.length > units - 1) break;
+    out += ch;
+  }
+  return out + ELLIPSIS;
+}
+
+export type FittedAction = {payload: CardActionPayload, shortened: boolean};
 
 /**
  * The action as phantombot will accept it: at most 32 values of at most 1000
- * chars, then the longest text values trimmed until the JSON fits in 4096
- * bytes. Undefined when even that cannot fit (the ids/labels alone are too big).
+ * UTF-16 units (its own clip), then — if the JSON is still over 4096 bytes —
+ * every long answer is cut to one shared byte cap, so the loss is spread
+ * across the longest answers instead of wiping one. A shortened answer always
+ * keeps text and ends in "…", and `shortened` says so, so neither the phantom
+ * nor the person is told a partial answer is whole. Undefined when even that
+ * cannot fit (the ids/labels alone are too big, or the cap would leave less
+ * than a few bytes of an answer).
  */
-export function fitActionPayload(action: CardActionPayload): CardActionPayload | undefined {
+export function fitAction(action: CardActionPayload): FittedAction | undefined {
   let out: CardActionPayload = action;
+  let shortened = false;
   if(action.values) {
+    const entries = Object.entries(action.values);
+    if(entries.length > MAX_ACTION_VALUES) shortened = true;
     const values: Record<string, string | boolean> = {};
-    for(const [k, v] of Object.entries(action.values).slice(0, MAX_ACTION_VALUES)) {
-      values[k] = typeof v === 'string' ? Array.from(v).slice(0, MAX_ACTION_VALUE_CHARS).join('') : v;
+    for(const [k, v] of entries.slice(0, MAX_ACTION_VALUES)) {
+      if(typeof v === 'string' && v.length > MAX_ACTION_VALUE_CHARS) {
+        values[k] = clipUnits(v, MAX_ACTION_VALUE_CHARS);
+        shortened = true;
+      } else values[k] = v;
     }
     out = {...action, values};
   }
-  let size = jsonBytes(out);
-  for(let guard = 0; size > MAX_ACTION_JSON_BYTES && out.values && guard < 10000; ++guard) {
-    let longest: string | undefined;
-    let len = 0;
-    for(const [k, v] of Object.entries(out.values)) {
-      if(typeof v === 'string' && v.length > len) {
-        longest = k;
-        len = v.length;
-      }
-    }
-    if(longest === undefined) break;
-    const chars = Array.from(out.values[longest] as string);
-    // Each char cut saves at least one byte of JSON; cut the excess (and at
-    // least a few) from the longest answer, then measure again.
-    const cut = Math.max(8, size - MAX_ACTION_JSON_BYTES);
-    out = {...out, values: {...out.values, [longest]: chars.slice(0, Math.max(0, chars.length - cut)).join('')}};
-    size = jsonBytes(out);
+  const size = jsonBytes(out);
+  if(size <= MAX_ACTION_JSON_BYTES) return {payload: out, shortened};
+  if(!out.values) return undefined;
+
+  // Water-fill: the largest per-answer cap `cap` (JSON bytes) such that every
+  // answer longer than `cap` cut to `cap` makes the whole action fit.
+  const strings = Object.entries(out.values).filter(([, v]) => typeof v === 'string') as [string, string][];
+  const lens = new Map(strings.map(([k, v]) => [k, valueBytes(v)]));
+  let total = 0;
+  lens.forEach((b) => total += b);
+  const available = MAX_ACTION_JSON_BYTES - (size - total);
+  const cost = (cap: number) => {
+    let c = 0;
+    lens.forEach((b) => c += Math.min(b, cap));
+    return c;
+  };
+  let lo = MIN_KEPT_BYTES + ELLIPSIS_BYTES;
+  if(cost(lo) > available) return undefined;
+  let hi = Math.max(...lens.values());
+  while(lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if(cost(mid) <= available) lo = mid;
+    else hi = mid - 1;
   }
-  return size <= MAX_ACTION_JSON_BYTES ? out : undefined;
+  const cap = lo;
+  const values = {...out.values};
+  for(const [k, v] of strings) {
+    if(lens.get(k)! > cap) {
+      values[k] = prefixWithin(v.endsWith(ELLIPSIS) ? v.slice(0, -1) : v, cap - ELLIPSIS_BYTES) + ELLIPSIS;
+      shortened = true;
+    }
+  }
+  out = {...out, values};
+  return jsonBytes(out) <= MAX_ACTION_JSON_BYTES ? {payload: out, shortened} : undefined;
+}
+
+/** `fitAction`, payload only. */
+export function fitActionPayload(action: CardActionPayload): CardActionPayload | undefined {
+  return fitAction(action)?.payload;
+}
+
+/** True when sending this action would shorten one of the person's answers. */
+export function isActionShortened(action: CardActionPayload): boolean {
+  return fitAction(action)?.shortened ?? false;
 }
 
 /**

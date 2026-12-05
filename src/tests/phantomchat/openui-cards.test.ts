@@ -25,10 +25,11 @@ import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {renderMarkdownStructures} from '@lib/phantomchat/markdown-structures';
 import {renderMarkdownTables} from '@lib/phantomchat/markdown-tables';
-import {renderCard, parseCard} from '@lib/phantomchat/openui/render';
+import {renderCard, parseCard, SHORTENED_NOTE} from '@lib/phantomchat/openui/render';
 import {PHANTOM_CARDS_V1_COMPONENTS} from '@lib/phantomchat/openui/schema';
 import {
-  capsTag, CardActionTooLargeError, decodeActionMarker, encodeActionMarker, hasCard, MAX_ACTION_JSON_BYTES,
+  capsTag, CardActionTooLargeError, decodeActionMarker, encodeActionMarker, fitAction, hasCard, isActionShortened,
+  MAX_ACTION_JSON_BYTES,
   OPENUI_CAP, readableLabel, stripActionMarker, summaryText, type CardActionPayload
 } from '@lib/phantomchat/openui/wire';
 import {wrapNip17Message, wrapGroupMessage, wrapV2, unwrapV2, unwrapNip17Message} from '@lib/phantomchat/nostr-crypto';
@@ -195,8 +196,48 @@ describe('buttons and forms run on the phantom side', () => {
     expect(back).toBeDefined();
     expect(new TextEncoder().encode(JSON.stringify(back)).length).toBeLessThanOrEqual(MAX_ACTION_JSON_BYTES);
     expect(Object.keys(back.values!)).toEqual(['a', 'b', 'c', 'd', 'e']);
-    // Trimmed answers are prefixes of what the person typed.
-    for(const [k, v] of Object.entries(back.values!)) expect(String(v)).toBe(String('abcde'.indexOf(k)).repeat((v as string).length));
+    // The loss is shared: every answer keeps real text (a wiped '' would pass
+    // a prefix check), ends in "…", and the five together use the budget.
+    for(const [k, v] of Object.entries(back.values!)) {
+      const s = v as string;
+      expect(s.endsWith('…')).toBe(true);
+      const kept = s.slice(0, -1);
+      expect(kept.length).toBeGreaterThan(700);
+      expect(kept).toBe(String('abcde'.indexOf(k)).repeat(kept.length));
+    }
+    expect(new TextEncoder().encode(JSON.stringify(back)).length).toBeGreaterThan(MAX_ACTION_JSON_BYTES - 64);
+    // ...and the person is told, on the form and in the line they send.
+    const note = card.querySelector('.openui-form-error') as HTMLElement;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe(SHORTENED_NOTE);
+  });
+
+  it('multibyte answers are cut in bytes, shared fairly, never emptied', () => {
+    const values: Record<string, string> = {a: '漢'.repeat(1000), b: '字'.repeat(1000), c: '語'.repeat(1000), d: '話'.repeat(1000)};
+    const fitted = fitAction({v: 1, kind: 'form', action: 'x', values})!;
+    expect(fitted.shortened).toBe(true);
+    const back = marked({v: 1, kind: 'form', action: 'x', values});
+    const bytes = new TextEncoder().encode(JSON.stringify(back)).length;
+    expect(bytes).toBeLessThanOrEqual(MAX_ACTION_JSON_BYTES);
+    // A char-counted cut throws ~1000 bytes away; a byte cut keeps the budget.
+    expect(bytes).toBeGreaterThanOrEqual(3900);
+    const lens = Object.values(back.values!).map((v) => (v as string).length);
+    for(const v of Object.values(back.values!)) expect((v as string).endsWith('…')).toBe(true);
+    expect(Math.min(...lens)).toBeGreaterThan(250);
+    expect(Math.max(...lens) - Math.min(...lens)).toBeLessThanOrEqual(2);
+  });
+
+  it('short answers are left whole while long ones share the cut', () => {
+    const values: Record<string, string> = {short: 'yes', a: 'x'.repeat(1000), b: 'y'.repeat(1000), c: 'z'.repeat(1000), d: 'w'.repeat(1000), e: 'v'.repeat(1000)};
+    const back = marked({v: 1, kind: 'form', action: 'x', values});
+    expect(back.values!.short).toBe('yes');
+    for(const k of ['a', 'b', 'c', 'd', 'e']) expect((back.values![k] as string).length).toBeGreaterThan(700);
+  });
+
+  it('an action under the limit is sent untouched and not flagged', () => {
+    const payload: CardActionPayload = {v: 1, kind: 'form', action: 'x', values: {a: 'hello', b: true}};
+    expect(fitAction(payload)).toEqual({payload, shortened: false});
+    expect(isActionShortened(payload)).toBe(false);
   });
 
   it('values are clipped to 32 of 1000 chars, multibyte answers included', () => {

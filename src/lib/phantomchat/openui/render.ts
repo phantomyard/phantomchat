@@ -19,7 +19,7 @@
 
 import {createParser} from '@openuidev/lang-core';
 import {PHANTOM_CARDS_V1_SCHEMA} from './schema';
-import {CardActionTooLargeError, readableLabel, type CardActionPayload} from './wire';
+import {CardActionTooLargeError, isActionShortened, readableLabel, type CardActionPayload} from './wire';
 
 export type CardContext = {
   /** Send the action back to the phantom as the person's next message. */
@@ -358,6 +358,9 @@ function summarise(values: Record<string, string | boolean>): string {
   return s.length > 300 ? s.slice(0, 300) + '…' : s;
 }
 
+/** Shown under a form whose long answers were cut to fit phantombot's limit. */
+export const SHORTENED_NOTE = 'Long answers were shortened to fit (they end in \u2026).';
+
 function renderForm(p: Record<string, any>, state: {nodes: number, title: string}, ctx: CardContext, coarse: boolean): HTMLElement {
   const id = str(p.id, 100);
   const submitLabel = str(p.submitLabel, 60) || 'Submit';
@@ -387,7 +390,15 @@ function renderForm(p: Record<string, any>, state: {nodes: number, title: string
     form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-openui-field]').forEach((f) => f.disabled = true);
     const values = collectValues(form);
     const payload: CardActionPayload = {v: 1, kind: 'form', action: id, label: submitLabel, values, ...(state.title ? {card: state.title} : {})};
-    const readable = `▸ ${readableLabel(submitLabel)}${Object.keys(values).length ? ': ' + summarise(values) : ''}`;
+    // Over phantombot's 4 KB limit the long answers are cut (each ends in
+    // "…"); the sent line and the form both say so rather than pass a
+    // partial answer off as whole.
+    const shortened = isActionShortened(payload);
+    const readable = `▸ ${readableLabel(submitLabel)}${Object.keys(values).length ? ': ' + summarise(values) : ''}${shortened ? ' (long answers shortened)' : ''}`;
+    if(shortened) {
+      note.textContent = SHORTENED_NOTE;
+      note.hidden = false;
+    }
     sheet?.remove();
     sheet = undefined;
     if(opener) {
