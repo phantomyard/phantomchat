@@ -41,6 +41,8 @@ import tsNow from '@helpers/tsNow';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import {MARKDOWN_TABLE_LANGUAGE, buildMarkdownTableElement} from '@lib/phantomchat/markdown-tables';
+import {OPENUI_LANGUAGE} from '@lib/phantomchat/openui/wire';
+import {buildCardPlaceholder, cardPreviewText} from '@lib/phantomchat/openui/placeholder';
 
 export type WrapRichTextOptions = Partial<{
   entities: MessageEntity[],
@@ -284,6 +286,25 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           // element = document.createElement('span');
           // element.style.fontFamily = 'var(--font-monospace)';
           // element.style.fontFamily = 'markup-monospace';
+        } else if(entity._ === 'messageEntityPre' && entityLanguage === OPENUI_LANGUAGE) {
+          // PhantomChat card (OpenUI, see lib/phantomchat/openui). Drawn in a
+          // bubble; anywhere formatting is off (a chat preview) it reads as a
+          // short label instead of its source. Same bookkeeping as the table.
+          if(options.noTextFormat) {
+            element = document.createElement('span');
+            element.textContent = cardPreviewText();
+          } else {
+            element = buildCardPlaceholder(fullEntityText);
+            processingBlockElement = true;
+          }
+          usedText = true;
+          let lastInnerEntityIndex = findIndexFrom(entities, (n) => n.offset >= endOffset, nasty.i + 1);
+          if(lastInnerEntityIndex === -1) lastInnerEntityIndex = entities.length - 1;
+          else lastInnerEntityIndex -= 1;
+          nasty.i = lastInnerEntityIndex;
+          nasty.usedLength = endOffset;
+          nasty.lastEntity = entities[lastInnerEntityIndex];
+          nextEntity = undefined;
         } else if(
           entity._ === 'messageEntityPre' &&
           !options.noTextFormat &&

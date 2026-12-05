@@ -1,4 +1,5 @@
 import * as nip44 from 'nostr-tools/nip44';
+import {capsTag} from './openui/wire';
 import {generateSecretKey, getPublicKey, finalizeEvent, getEventHash, verifyEvent} from 'nostr-tools/pure';
 import {getSharedSecret, etc as secpEtc} from '@noble/secp256k1';
 import {hkdf} from '@noble/hashes/hkdf.js';
@@ -259,7 +260,8 @@ export async function wrapV2(
   senderSk: Uint8Array,
   recipientPubHex: string,
   content: string,
-  replyTo?: {eventId: string; relayUrl?: string}
+  replyTo?: {eventId: string; relayUrl?: string},
+  extraRumorTags: string[][] = []
 ): Promise<{event: NTNostrEvent; selfEvent: NTNostrEvent; rumorId: string; senderPubkey: string; rumor: UnsignedEvent}> {
   const senderPubHex = getPublicKey(senderSk);
   // ONE Date.now() for BOTH created_at and the ms tag — see MS_TAG. Two calls
@@ -271,11 +273,14 @@ export async function wrapV2(
     tags.push(['e', replyTo.eventId, replyTo.relayUrl || '', 'reply']);
   }
 
-  // Create rumor (kind 14, unsigned) — same structure as NIP-17 rumor
+  // Create rumor (kind 14, unsigned) — same structure as NIP-17 rumor.
+  // `extraRumorTags` (the app's card capability, openui/wire.ts) go on the
+  // RUMOR only: it is encrypted, so relays never learn which app a person
+  // uses. Default empty, so the cross-repo test vector is unchanged.
   const rumor = {
     kind: 14,
     created_at: Math.floor(nowMs / 1000),
-    tags,
+    tags: [...tags, ...extraRumorTags],
     content,
     pubkey: senderPubHex
   };
@@ -597,10 +602,12 @@ export function wrapNip17Message(
   senderSk: Uint8Array,
   recipientPubHex: string,
   content: string,
-  replyTo?: {eventId: string; relayUrl?: string}
+  replyTo?: {eventId: string; relayUrl?: string},
+  /** Extra rumor tags, inside the seal (the app's card capability). */
+  extraRumorTags: string[][] = []
 ): {wraps: NTNostrEvent[]; rumorId: string; rumor: UnsignedEvent} {
   const senderPubHex = getPublicKey(senderSk);
-  const tags: string[][] = [['p', recipientPubHex]];
+  const tags: string[][] = [['p', recipientPubHex], ...extraRumorTags];
   if(replyTo) {
     tags.push(['e', replyTo.eventId, replyTo.relayUrl || '', 'reply']);
   }
@@ -1083,6 +1090,8 @@ export function wrapGroupMessage(
   // Build tags: one p-tag per member + group tag
   const tags: string[][] = memberPubkeys.map(pk => ['p', pk]);
   tags.push(['group', groupId]);
+  // Card capability, inside the seal (see openui/wire.ts).
+  tags.push(capsTag());
 
   // Create single rumor (kind 14)
   const rumor = createRumor(content, senderSk, tags);

@@ -24,8 +24,8 @@
     },
     "package.json": {
       "stable": "f27ab239d76a2e9a8b35f25760d29622f87b38fdf5fdaab4bc4221ea3bf299ec",
-      "preview": "e7c7c3b81c4d581b44f17c926cf9ecc1b2c750600f25bda59578dc0a99b06d97",
-      "reason": "Session freshness: no new databases or schema versions. Optional archiveUpdatedAt millis field on existing group records; missing stamps retain legacy merging, explicit stamps preserve archive/unarchive intent across unrelated updates. Existing kind-30078 groups payload/version and durable deletion semantics retained. Groups nudges reuse the existing authenticated self-control envelope; older clients discard the unknown domain. Sync status/send guards and selected-history prioritization are ephemeral UI/runtime state only. Requires independent exact-head compatibility review. Account catalog: additive account-scoped cache and optional folder/archive revision fields; existing group/identity/message database versions and wire records remain readable. Per-device encrypted shards preserve offline edits and permanent deletion proofs; both clients require catalog-capable Preview. Existing sync/send recovery remains guarded. Unit and real Linux Electron/PWA convergence plus old-frontend group-store reopening are required before publication; independent exact-head review requested. Catalog convergence repair: additive cache/wire format unchanged. Successful catalog reads repair missing or misplaced worker dialog rows and remove only orphan dialog projections after a fresh group-store recheck, independently of legacy metadata availability; history, records, identity and drafts remain intact. Synthetic group/session peers bypass Telegram channel pts polling; relay catch-up remains unchanged. Revision-zero folder migration retains existing legacy local modification/publication stamps. Unit regressions and real Linux Electron/PWA acceptance required; independent exact-head review requested."
+      "preview": "7e1eadbf2363b46f5a10683a7d613783f462df6747b14974fd2423d6a3cc18ac",
+      "reason": "Session freshness: no new databases or schema versions. Optional archiveUpdatedAt millis field on existing group records; missing stamps retain legacy merging, explicit stamps preserve archive/unarchive intent across unrelated updates. Existing kind-30078 groups payload/version and durable deletion semantics retained. Groups nudges reuse the existing authenticated self-control envelope; older clients discard the unknown domain. Sync status/send guards and selected-history prioritization are ephemeral UI/runtime state only. Requires independent exact-head compatibility review. Account catalog: additive account-scoped cache and optional folder/archive revision fields; existing group/identity/message database versions and wire records remain readable. Per-device encrypted shards preserve offline edits and permanent deletion proofs; both clients require catalog-capable Preview. Existing sync/send recovery remains guarded. Unit and real Linux Electron/PWA convergence plus old-frontend group-store reopening are required before publication; independent exact-head review requested. Catalog convergence repair: additive cache/wire format unchanged. Successful catalog reads repair missing or misplaced worker dialog rows and remove only orphan dialog projections after a fresh group-store recheck, independently of legacy metadata availability; history, records, identity and drafts remain intact. Synthetic group/session peers bypass Telegram channel pts polling; relay catch-up remains unchanged. Revision-zero folder migration retains existing legacy local modification/publication stamps. Unit regressions and real Linux Electron/PWA acceptance required; independent exact-head review requested. PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/components/sidebarLeft/tabs/phantomchatApplicationUpdates.ts": {
       "stable": "378b94f843ad08780c207dbf7560a054bb99df0a541758fbdc428cf6457a33e5",
@@ -129,8 +129,8 @@
     },
     "src/lib/phantomchat/phantomchat-peer-mapper.ts": {
       "stable": "c2d34f5eceee2446b9dfdc813e281944095f7daf13bc65c3659b8db0446ea900",
-      "preview": "f4003b077b89fc966f6ddf582aa029f612d0557085cb0518b3651e3927dc2db5",
-      "reason": "An archived group/session dialog is built with folder_id 1 and index_1; a live one gets index_3 or index_4 by peer class. Derived dialog shape only; no storage or protocol change. Pin/unread menu update: Optional pin/unread mapper options stamp existing tweb pFlags; dialog shape, indexes, identity and message/read-cursor mapping remain unchanged. Requires independent exact-head content review. #391 (app-bugs batch): comment only, describing that every read path now passes our own peerId for outgoing rows. No code change. Independent exact-head content review required. Markdown tables: comment-only change describing the phantomchat-table fence. No behaviour change."
+      "preview": "2e359e9daeb70ae177f29b34e2eccc49c9dd130db15744487835167a6c00d5e9",
+      "reason": "An archived group/session dialog is built with folder_id 1 and index_1; a live one gets index_3 or index_4 by peer class. Derived dialog shape only; no storage or protocol change. Pin/unread menu update: Optional pin/unread mapper options stamp existing tweb pFlags; dialog shape, indexes, identity and message/read-cursor mapping remain unchanged. Requires independent exact-head content review. #391 (app-bugs batch): comment only, describing that every read path now passes our own peerId for outgoing rows. No code change. Independent exact-head content review required. Markdown tables: comment-only change describing the phantomchat-table fence. No behaviour change. PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/components/appSelectPeers.ts": {
       "stable": "0122465788cad4e29db0aa92b6209bc9b6a06a1c16809679507ef4582521c32f",
@@ -834,8 +834,8 @@
     },
     "src/lib/richTextProcessor/wrapRichText.ts": {
       "stable": "a069f3628dc57e519dabad3e42052a0b45bfce9fc3810d4a76a25bbc314d6fb7",
-      "preview": "69f8b5ad217b319e46aefb0e58c9ac671af5d73e38858017fd30d23f405b310f",
-      "reason": "Render-only: a messageEntityPre with language phantomchat-table is drawn as a DOM <table> (cells via parseMarkdown + wrapRichText), falling back to the normal code block. No storage or protocol change."
+      "preview": "76c8af3d1b5df84366fe5c2e6cc74679bdabf64caf818484e45d51fffc5b4f14",
+      "reason": "Render-only: a messageEntityPre with language phantomchat-table is drawn as a DOM <table> (cells via parseMarkdown + wrapRichText), falling back to the normal code block. No storage or protocol change. PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/components/phantomchat/confirmDeleteContact.ts": {
       "stable": "absent",
@@ -1276,6 +1276,56 @@
       "stable": "1622e34428b35f58432d9e458a0bfc26db94b5ebe427270deb94673c255585c0",
       "preview": "742a714709321a3616a1780488fae9bffa0e19820e80d0794fd7942ab2cce4df",
       "reason": "Fast restore (#522): getMessagesPaged takes an optional onPage callback, called with each page as it lands (throws are caught). Same REQ filters and event handling; no stored-format or wire change."
+    },
+    "pnpm-lock.yaml": {
+      "stable": "4290c4157a7005097e5cb7b7cd552710c824f7b2e81e8ffebadd15a5b59471e4",
+      "preview": "f59f84e3c765ea79fbaba8e6c2287deb0844564fb7d7291659a859ac06350f02",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/nostr-crypto.ts": {
+      "stable": "0ff6186d32bd22049792d3ac9946dc9347f890b699382bd2998ad288ac78ea23",
+      "preview": "caa4d4e9cbeb49832f48d9b6ef0f7e6a6b93cec87fa454a7b3268560d3b40a4c",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/nostr-wrap-client.ts": {
+      "stable": "7361063724bf43fb1bd649ffd84768510482276252fe3e224bff9426acf20b63",
+      "preview": "3d535151f689c795639c65128cdda71a005d3df6b58cfe5d807e7140ee6ef9d9",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/nostr-wrap.worker.ts": {
+      "stable": "71bbbc4746c5aa7e403fd970eda47e0a50d62d5d61fe1947b1f92ed122ce5e20",
+      "preview": "c4a860cbe6f1af3fc78289d45bd08c18245bb7bdba51277d7827a156835e7fbe",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/openui/actions.ts": {
+      "stable": "absent",
+      "preview": "4c40bab7c58bbc30483f14a824c77deaec4e775c298df9a20c7c00058721dea3",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/openui/placeholder.ts": {
+      "stable": "absent",
+      "preview": "659fbe7173d5414647e3075ec1a21efbc992dfe96324793c03a91eb90f4907ea",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/openui/render.ts": {
+      "stable": "absent",
+      "preview": "7c69d1478a9132f0f405cc3333ec497e3adbde7a2701fb0ad68ca320f6cb7311",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/openui/schema.ts": {
+      "stable": "absent",
+      "preview": "73cc1a4ce899fab023d3d88f2705bcad0a98aa76cadada01caf92ede3ab013d1",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/openui/wire.ts": {
+      "stable": "absent",
+      "preview": "8eba4da7b814e9998cffea55f50fa273b3f4beae95393bd844ccb7883ae01daf",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/lib/serviceWorker/phantomchat-push.ts": {
+      "stable": "80b3bae2e566155c01848764bc31f7b920cfa08461eac229f8bdaa0ab5c49d01",
+      "preview": "7170dd57dca20b364cbc2d1169f08fdea83bc50c271f874405f5b16d333e7dc4",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     }
   }
 }

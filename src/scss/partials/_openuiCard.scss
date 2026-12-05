@@ -1,0 +1,278 @@
+// PhantomChat cards (lib/phantomchat/openui). Sized to the BUBBLE, not the
+// window: placeholder.ts sets .is-narrow from a ResizeObserver on the card
+// (a container query would do, but the CSSOM our style tests parse with
+// cannot read @container), so one layout serves phone and desktop.
+// Colours derive from the bubble's text colour (like .markdown-table) so
+// incoming/outgoing bubbles and light/dark themes all work.
+
+.openui-card-host {
+  --openui-border: color-mix(in srgb, currentColor 18%, transparent);
+  --openui-soft: color-mix(in srgb, currentColor 7%, transparent);
+  --openui-good: #2e9e5b;
+  --openui-bad: #d64545;
+  --openui-warn: #d99a1e;
+  --openui-info: #3a82d6;
+  display: block;
+  width: 100%;
+  min-width: min(18rem, 70vw);
+  margin: .375rem 0;
+  font-size: var(--messages-secondary-text-size);
+  line-height: 1.35;
+}
+
+.openui-card-source {
+  margin: 0;
+  padding: .5rem .625rem;
+  border-radius: .5rem;
+  background: var(--openui-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-monospace);
+  font-size: .8125em;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.openui-card {
+  border: 1px solid var(--openui-border);
+  border-radius: .75rem;
+  overflow: hidden;
+}
+
+.openui-card-head {
+  padding: .5rem .75rem;
+  background: var(--openui-soft);
+}
+
+.openui-card-title {
+  font-weight: var(--font-weight-bold);
+}
+
+.openui-card-subtitle {
+  opacity: .7;
+  font-size: .875em;
+}
+
+.openui-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  padding: .625rem .75rem .75rem;
+}
+
+.openui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  min-width: 0;
+
+  &-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    > * {
+      flex: 1 1 8rem;
+      min-width: 0;
+    }
+  }
+}
+
+.openui-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  &.openui-tone-muted { opacity: .7; }
+  &.openui-tone-strong { font-weight: var(--font-weight-bold); }
+}
+
+.openui-stat {
+  padding: .5rem .625rem;
+  border-radius: .5rem;
+  background: var(--openui-soft);
+
+  &-label { font-size: .75em; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+  &-value { font-size: 1.375em; font-weight: var(--font-weight-bold); overflow-wrap: anywhere; }
+  &-delta { font-size: .8125em; opacity: .85; }
+  &.openui-tone-good .openui-stat-delta { color: var(--openui-good); opacity: 1; }
+  &.openui-tone-bad .openui-stat-delta { color: var(--openui-bad); opacity: 1; }
+}
+
+.openui-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: .0625rem .5rem;
+  border-radius: 1rem;
+  font-size: .75em;
+  font-weight: var(--font-weight-bold);
+  background: var(--openui-soft);
+
+  &.openui-tone-good { color: var(--openui-good); background: color-mix(in srgb, var(--openui-good) 15%, transparent); }
+  &.openui-tone-bad { color: var(--openui-bad); background: color-mix(in srgb, var(--openui-bad) 15%, transparent); }
+  &.openui-tone-warn { color: var(--openui-warn); background: color-mix(in srgb, var(--openui-warn) 15%, transparent); }
+  &.openui-tone-info { color: var(--openui-info); background: color-mix(in srgb, var(--openui-info) 15%, transparent); }
+}
+
+.openui-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--openui-border);
+  border-radius: .5rem;
+
+  table { min-width: 100%; border-collapse: collapse; }
+  thead { background: var(--openui-soft); }
+  th { padding: .375rem .625rem; text-align: start; font-size: .75em; text-transform: uppercase; letter-spacing: .04em; opacity: .75; white-space: nowrap; }
+  td { padding: .375rem .625rem; border-top: 1px solid var(--openui-border); vertical-align: top; overflow-wrap: anywhere; }
+  td.is-num { text-align: end; font-variant-numeric: tabular-nums; }
+}
+
+// Narrow bubble (phone): a table becomes stacked label/value rows instead of a
+// sideways scroll, and rows of stats stack.
+.openui-card-host.is-narrow {
+  .openui-table {
+    thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tr { border-top: 1px solid var(--openui-border); padding: .25rem 0; }
+    tr:first-child { border-top: 0; }
+    td { border: 0; padding: .125rem .625rem; display: flex; gap: .5rem; justify-content: space-between; text-align: end; }
+    td::before { content: attr(data-label); opacity: .7; text-align: start; font-size: .875em; }
+  }
+
+  .openui-stack-row > * { flex-basis: 100%; }
+}
+
+.openui-progress {
+  &-label { display: flex; justify-content: space-between; font-size: .875em; margin-bottom: .25rem; }
+  &-pct { opacity: .75; font-variant-numeric: tabular-nums; }
+  &-bar { height: .5rem; border-radius: .25rem; background: var(--openui-soft); overflow: hidden; }
+  &-fill { height: 100%; background: var(--primary-color); border-radius: inherit; }
+}
+
+.openui-chart {
+  margin: 0;
+
+  svg { display: block; width: 100%; height: auto; max-height: 12rem; }
+  &-title { font-weight: var(--font-weight-bold); font-size: .875em; margin-bottom: .25rem; }
+  .openui-axis { stroke: var(--openui-border); stroke-width: 1; }
+  .openui-line { fill: none; stroke: var(--primary-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .openui-dot { fill: var(--primary-color); }
+  &-legend { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .75em; opacity: .85; margin-top: .25rem; }
+}
+
+.openui-swatch { display: inline-block; width: .625rem; height: .625rem; border-radius: 2px; margin-inline-end: .25rem; vertical-align: middle; }
+
+$openui-palette: var(--primary-color), #2e9e5b, #d99a1e, #8e5cd9, #d64545, #3ab0c2;
+@for $i from 1 through length($openui-palette) {
+  .openui-series-#{$i - 1} { fill: nth($openui-palette, $i); background: nth($openui-palette, $i); }
+}
+
+.openui-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .375rem;
+  color: var(--link-color);
+  text-decoration: none;
+  cursor: pointer;
+
+  &-host { font-size: .75em; opacity: .7; }
+  &.is-disabled { color: inherit; cursor: default; }
+}
+
+.openui-button {
+  min-height: 2.25rem;
+  padding: .375rem .875rem;
+  border-radius: .5rem;
+  border: 1px solid var(--openui-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+  align-self: flex-start;
+
+  &-primary { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+  &-danger { color: var(--openui-bad); border-color: color-mix(in srgb, var(--openui-bad) 50%, transparent); }
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  &:disabled { opacity: .55; cursor: default; }
+}
+
+.openui-form {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+
+  &.is-sent { opacity: .7; }
+}
+
+// Why a submit did not go out (render.ts renderForm).
+.openui-form-error {
+  font-size: .8125em;
+  color: var(--openui-bad, #d64545);
+
+  &[hidden] { display: none; }
+}
+
+.openui-field {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+
+  &-label { font-size: .8125em; opacity: .8; }
+
+  input, select {
+    min-height: 2.25rem;
+    padding: .375rem .5rem;
+    border-radius: .5rem;
+    border: 1px solid var(--openui-border);
+    background: var(--openui-soft);
+    color: inherit;
+    font: inherit;
+  }
+
+  &-checkbox { flex-direction: row; align-items: center; gap: .5rem; }
+  &-checkbox input { min-height: auto; width: 1.125rem; height: 1.125rem; }
+}
+
+// Touch screens: 44px targets.
+@media (pointer: coarse) {
+  .openui-button, .openui-field input, .openui-field select { min-height: 2.75rem; }
+  .openui-link { min-height: 2.75rem; align-items: center; }
+}
+
+// Bottom sheet for long forms on touch screens (render.ts renderForm).
+.openui-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, .4);
+
+  &-panel {
+    --openui-border: color-mix(in srgb, currentColor 18%, transparent);
+    --openui-soft: color-mix(in srgb, currentColor 7%, transparent);
+    position: relative;
+    width: 100%;
+    max-width: 32rem;
+    max-height: 85vh;
+    overflow: auto;
+    padding: 2.5rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 1rem 1rem 0 0;
+    background: var(--surface-color, var(--background-color));
+    color: var(--primary-text-color);
+  }
+
+  &-close {
+    position: absolute;
+    top: .5rem;
+    inset-inline-end: .5rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1.5rem;
+    cursor: pointer;
+  }
+}

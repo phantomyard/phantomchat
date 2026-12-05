@@ -6,6 +6,7 @@
  * scattered across phantomchat-display-bridge and phantomchat-bridge.
  */
 
+import {stripActionMarker} from './openui/wire';
 import type {User, Chat, Dialog, Message, MessageEntity, Peer, PeerNotifySettings} from '@layer';
 import {PhantomChatBridge} from './phantomchat-bridge';
 import {FOLDER_ID_ARCHIVE, FOLDER_ID_GROUPS, FOLDER_ID_SESSION} from '@appManagers/constants';
@@ -203,13 +204,16 @@ export class PhantomChatPeerMapper {
     // display text + entities; wrapMessageEntities then layers emoji entities on
     // top. Block-level Markdown is then converted into native entities or clean
     // display markers without introducing an HTML/XSS rendering path.
-    let displayText = opts.text;
+    // A card button/form message ends in an `[openui-action:…]` line meant for
+    // the phantom (openui/wire.ts): the bubble shows only the readable part.
+    const sourceText = stripActionMarker(opts.text);
+    let displayText = sourceText;
     let entities: MessageEntity[] | undefined;
     let totalEntities: MessageEntity[] | undefined;
-    if(opts.text) {
+    if(sourceText) {
       // Tag GFM tables as ```phantomchat-table blocks first (no table entity
       // exists; wrapRichText draws them), then parse the rest into entities.
-      const [inlineText, inlineEntities] = parseMarkdown(renderMarkdownTables(opts.text));
+      const [inlineText, inlineEntities] = parseMarkdown(renderMarkdownTables(sourceText));
       const [mdText, mdEntities] = renderMarkdownStructures(inlineText, inlineEntities);
       displayText = mdText;
       const wrapped = wrapMessageEntities(mdText, mdEntities.slice());
