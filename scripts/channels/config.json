@@ -69,8 +69,8 @@
     },
     "src/lang.ts": {
       "stable": "6829afd89766d813b1f5dea90f440b415a2f486bf1e84ae8f01cb9a3c102dc5b",
-      "preview": "3fdb7ee760e0daefc15c1de8b9074f86b92c94cedf8896bd2345378d5321af7e",
-      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Additional change: PR501 strips a whole-payload bracketed engine gate envelope ([Approval needed... POST /api/v1/gates/...]) to a neutral localized placeholder at receive, before persistence; quoted envelopes pass untouched; no stored-format, schema or protocol change. langPack 25->26. Local tools always on: two new English strings (ContactLocalAccessOff, ContactLocalAccessEnable). Strings only, no storage. Edit pane switch removed: ContactLocalTools string dropped. Strings only, no storage. Delete reaches VMT: one new English string (DeleteChat.Failed). Strings only, no storage."
+      "preview": "b62635ea8ea8b06ffe18e6711f2c438ddee8420b363e9d85abe0bc326ca24c64",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/appDialogsManager.ts": {
       "stable": "9f62067691fbdeebe6589956d1678b727140e8045143ce8cb04bd285bf44ab79",
@@ -444,8 +444,8 @@
     },
     "src/components/chat/contextMenu.ts": {
       "stable": "a31ed6dc682452ca5a02b0f2bbc2c23d18caaab1bf838d6ee9f1ba72758aeb65",
-      "preview": "9b39466a9f83c1844261a5b5f4a11b90f5a11c084c1bae0dad0a46ae60ad4759",
-      "reason": "Presentation only: the message text-selection menu loses the Search Selected Text entry and gains Open New Session in the same slot, both gated on the same isTextSelected check. Copy Selected Text stays as the single selection copy action, the neighbouring entries are unchanged, and Open New Session only dispatches the selection to the sidebar; no menu, protocol, storage or key semantics change."
+      "preview": "0230a40d4caa1e08f48af626dbcf1c0214dd2eeefbd55205db1136c7da2c321a",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/phantomchat/session-column-reveal.ts": {
       "stable": "absent",
@@ -834,8 +834,8 @@
     },
     "src/lib/richTextProcessor/wrapRichText.ts": {
       "stable": "a069f3628dc57e519dabad3e42052a0b45bfce9fc3810d4a76a25bbc314d6fb7",
-      "preview": "76c8af3d1b5df84366fe5c2e6cc74679bdabf64caf818484e45d51fffc5b4f14",
-      "reason": "Render-only: a messageEntityPre with language phantomchat-table is drawn as a DOM <table> (cells via parseMarkdown + wrapRichText), falling back to the normal code block. No storage or protocol change. PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "ab2cda37be1d8e9006fe33d0780aef2577cb616345eece2b5e33f6eeade393dc",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/components/phantomchat/confirmDeleteContact.ts": {
       "stable": "absent",
@@ -859,8 +859,8 @@
     },
     "src/lib/phantomchat/forward-messages.ts": {
       "stable": "absent",
-      "preview": "8159f241e6232ff1495338437192e00251a9758315c5092b72bb7d3f4bde4aa6",
-      "reason": "Forward uses existing encrypted text/file send paths and source reads. No storage schema, identity, or wire-format changes; existing clients receive ordinary messages. Error toasts are presentation-only. Counts sends and throws ForwardPartialError (sent/total) when a batch fails mid-way; nothing lands, the original error propagates unchanged. Forward partial-batch failures now cross the worker port as a plain ApiError-shaped object branched on the new FORWARD_PARTIAL type (the port's structured clone strips an Error subclass and its own props). global.d.ts adds the type string to the LocalErrorType union only — ambient declaration, no runtime bytes. Requires independent exact-head content review."
+      "preview": "737ebee8cdaa87cab034c6ec89d9347a25e817910d5ec173f6405e11f2dda7fc",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/global.d.ts": {
       "stable": "fc55fd0391c83f5362e5c2d60694f3bcc5599fbedefac28501177e6d03e4274e",
@@ -1299,18 +1299,18 @@
     },
     "src/lib/phantomchat/openui/actions.ts": {
       "stable": "absent",
-      "preview": "4c40bab7c58bbc30483f14a824c77deaec4e775c298df9a20c7c00058721dea3",
-      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "29e1782b899974ee08184a44457ec5df4c7b8351e407513161a065f25128a358",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/placeholder.ts": {
       "stable": "absent",
-      "preview": "659fbe7173d5414647e3075ec1a21efbc992dfe96324793c03a91eb90f4907ea",
-      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "601a3126d467097c2d0503aabcfb52f7052cf668ca0ea5fae650089e6e48b0eb",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/render.ts": {
       "stable": "absent",
-      "preview": "7c69d1478a9132f0f405cc3333ec497e3adbde7a2701fb0ad68ca320f6cb7311",
-      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "b109fee663fa263de27a3a4b6f6b3151c81028e4136c6798ac3842c3f8b2b237",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/schema.ts": {
       "stable": "absent",
@@ -1319,13 +1319,28 @@
     },
     "src/lib/phantomchat/openui/wire.ts": {
       "stable": "absent",
-      "preview": "8eba4da7b814e9998cffea55f50fa273b3f4beae95393bd844ccb7883ae01daf",
-      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "7d1e9639a1d1c438e410ab8029cfce66488bc842dfb8c925f08705008ec4b4fe",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     },
     "src/lib/serviceWorker/phantomchat-push.ts": {
       "stable": "80b3bae2e566155c01848764bc31f7b920cfa08461eac229f8bdaa0ab5c49d01",
       "preview": "7170dd57dca20b364cbc2d1169f08fdea83bc50c271f874405f5b16d333e7dc4",
       "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+    },
+    "src/components/chat/selection.ts": {
+      "stable": "dce745e6e9026e4bed0d33a0080ef3f2f9abf096c6097ba3b25d9b3966d93459",
+      "preview": "74027133745303bf02592fd3733de8143750150403bb56610e5d2ec768bfd6fb",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/textSelect.ts": {
+      "stable": "absent",
+      "preview": "6532a98fa92d7de3b6915a65f59921040de48ab0f27781e393c3de54bc2aacbb",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+    },
+    "src/lib/phantomchat/touchPress.ts": {
+      "stable": "absent",
+      "preview": "9fc25f496d528eb7af432bee10f249cb51a482d72ab9273894a8e1a574fbb128",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
     }
   }
 }
