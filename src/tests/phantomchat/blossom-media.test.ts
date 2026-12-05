@@ -134,8 +134,9 @@ describe('BlossomClient', () => {
   const sampleData = new Uint8Array([10, 20, 30, 40, 50]).buffer;
 
   describe('DEFAULT_BLOSSOM_SERVERS', () => {
-    it('has 5 servers configured', () => {
-      expect(DEFAULT_BLOSSOM_SERVERS).toHaveLength(5);
+    it('has the private server first and preserves the five public fallbacks', () => {
+      expect(DEFAULT_BLOSSOM_SERVERS).toHaveLength(6);
+      expect(DEFAULT_BLOSSOM_SERVERS[0]).toBe('https://phantom.blossomca764977f0f5.phantombot.bot');
       expect(DEFAULT_BLOSSOM_SERVERS).toContain('https://blossom-01.uid.ovh');
       expect(DEFAULT_BLOSSOM_SERVERS).toContain('https://cdn.hzrd149.com');
     });

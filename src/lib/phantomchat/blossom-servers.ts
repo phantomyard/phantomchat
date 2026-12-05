@@ -21,6 +21,7 @@
  */
 
 export const DEFAULT_BLOSSOM_SERVERS: readonly string[] = [
+  'https://phantom.blossomca764977f0f5.phantombot.bot',
   'https://nostr.download',
   'https://blossom.ditto.pub',
   'https://blossom.data.haus',
