@@ -69,12 +69,19 @@ rejection is not proof of per-key revocation support.
   passed v2 upload/download/decrypt, rendered the recovered image, and owner-deleted
   the synthetic blob. Focused canonical-list/auth/fallback tests: 89/89 pass.
 - The first CI backup run failed because its runner lacks kubectl. The fix is
-  a separate infrastructure PR; its merged-main backup execution remains a gate.
-- V2 Alertmanager currently routes all alerts to `null`. Detection at
-  Alertmanager and actual human delivery are separate checks. Delivery cannot
-  pass until an approved receiver is configured and exercised.
-- Pending before production activation: exact-head independent reviews/CI,
-  native authenticated messaging/reconnect and outage evidence, actual PBOT and
+  [kubernetes-apps #94](https://bitbucket.org/manconsulting/kubernetes-apps/pull-requests/94);
+  its merged-main backup execution remains a gate.
+- A real v2 Nostr outage fired `PhantomRelayReplicasUnavailable` after its
+  five-minute hold, reached Alertmanager, and resolved after recovery. Both v2
+  services are healthy again. Alertmanager routes everything to `null`, so
+  human delivery remains blocked until an approved receiver is configured.
+- Native Chromium private-upload outage testing used the existing public
+  `nostr.download` fallback and passed encrypted upload/download/decrypt/render
+  and owner deletion. A client prerequisite discovered during Nostr testing
+  requires retrying auth-rejected reads after successful NIP-42 authentication;
+  native v2 send/read/reconnect/decrypt passed with that separate fix.
+- Pending before production activation: merge/rebase the read-auth prerequisite,
+  exact-head independent reviews/CI, actual PBOT and
   POPS test-build resolved-list/use evidence, configured alert delivery, then
   explicit production promotion approval. This document does not claim that
   these pending checks passed or that the lists are already live.
