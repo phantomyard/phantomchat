@@ -38,7 +38,7 @@ import positionMenu, {MenuPositionPadding} from '@helpers/positionMenu';
 import contextMenuController from '@helpers/contextMenuController';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {shouldLongPressOpenMessageMenu} from '@lib/phantomchat/touchPress';
-import {bubbleSelectableText, openTextSelectSheet, startBubbleTextSelection} from '@lib/phantomchat/textSelect';
+import {bubbleSelectableText, cardCopyText, openTextSelectSheet, startBubbleTextSelection} from '@lib/phantomchat/textSelect';
 import {summaryText} from '@lib/phantomchat/openui/wire';
 import filterAsync from '@helpers/array/filterAsync';
 import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
@@ -1015,10 +1015,14 @@ export default class ChatContextMenu {
         this.managers.appPeersManager.isChannel(this.messagePeerId),
       withSelection: true
     }, {
+      // PhantomChat: not on touch (owner 2026-12-05). The phone menu is
+      // Reply / Copy / Select text / Forward / Delete for THIS message only;
+      // bulk selection stays on desktop and in the chat's top-bar menu.
       icon: 'select',
       text: 'Message.Context.SelectMessages',
       onClick: this.onSelectClick,
-      verify: () => !(this.message as Message.messageService).action && !this.isSelected && this.isSelectable,
+      verify: () => !IS_TOUCH_SUPPORTED &&
+        !(this.message as Message.messageService).action && !this.isSelected && this.isSelectable,
       withSelection: true
     }, {
       icon: 'select',
@@ -1690,6 +1694,15 @@ export default class ChatContextMenu {
 
   private onCopyClick = async() => {
     if(isSelectionEmpty()) {
+      // A card message copies what is on screen (summary + card text), not
+      // the ```openui source the phantom sent.
+      const cardText = !this.chat.selection.isSelecting &&
+        cardCopyText((this.getMessageWithText() as Message.message)?.message, findUpClassName(this.target, 'bubble'));
+      if(cardText) {
+        copyTextToClipboard(cardText);
+        return;
+      }
+
       const {text, html} = this.selectedMessagesText;
       copyTextToClipboard(text, html);
     } else {

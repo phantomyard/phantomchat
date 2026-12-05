@@ -29,7 +29,8 @@ import {markCardsForwarded, summaryText, hasCard, encodeActionMarker, OPENUI_FOR
 import {MARKDOWN_REG_EXP} from '@lib/richTextProcessor';
 import {forwardPhantomChatMessages, forwardedText} from '@lib/phantomchat/forward-messages';
 import {shouldLongPressOpenMessageMenu} from '@lib/phantomchat/touchPress';
-import {startBubbleTextSelection, endTextSelection, openTextSelectSheet, TEXT_SELECTING_CLASS, bubbleSelectableText} from '@lib/phantomchat/textSelect';
+import {startBubbleTextSelection, endTextSelection, openTextSelectSheet, TEXT_SELECTING_CLASS, bubbleSelectableText, cardCopyText} from '@lib/phantomchat/textSelect';
+import {readFileSync} from 'node:fs';
 
 const SRC = [
   'root = Card("Ship", [b, f])',
@@ -206,5 +207,37 @@ describe('"Select text" from the message menu', () => {
     expect(sheet.querySelector('.pc-text-sheet-text')!.textContent).toBe('Ship status.');
     sheet.querySelector<HTMLButtonElement>('.pc-text-sheet-close')!.click();
     expect(sheet.isConnected).toBe(false);
+  });
+});
+
+describe('phone message menu: Copy and Select messages', () => {
+  it('Copy on a card message copies what is on screen, not the card source', async() => {
+    const text = 'Summary\n```openui\nroot = Card("Totals", [s, b])\ns = Stat("Count", "42")\nb = Button("Approve", "ok")\n```';
+    const b = document.createElement('div');
+    b.className = 'bubble';
+    const message = document.createElement('div');
+    message.className = 'message';
+    message.append(renderBubble(text));
+    b.append(message);
+    await flush();
+    const got = cardCopyText(text, b)!;
+    expect(got).toContain('Summary');
+    expect(got).toContain('42');
+    expect(got).not.toContain('openui');
+    expect(got).not.toContain('root =');
+    expect(got).not.toContain('Approve');
+    // bubble not drawn: the summary, still never the source
+    expect(cardCopyText(text, null)).toBe('Summary');
+    // a plain message keeps the normal copy path
+    expect(cardCopyText('just text', b)).toBeUndefined();
+    expect(cardCopyText(undefined, b)).toBeUndefined();
+  });
+
+  it('"Select messages" is not in the touch menu (owner 2026-12-05)', () => {
+    const src = readFileSync('src/components/chat/contextMenu.ts', 'utf8');
+    const at = src.indexOf("text: 'Message.Context.SelectMessages'");
+    expect(at).toBeGreaterThan(-1);
+    const verify = src.slice(at, src.indexOf('withSelection', at));
+    expect(verify).toMatch(/verify: \(\) => !IS_TOUCH_SUPPORTED &&/);
   });
 });
