@@ -235,6 +235,12 @@ export class NostrRelay {
 
   // Subscription management
   private subscriptionId: string = '';
+  // Retain only active REQs: auth-required CLOSED terminates the relay-side
+  // subscription, so answering AUTH alone cannot recover a read or live stream.
+  private requests = new Map<string, {payload: string; rejected: boolean; retried: boolean}>();
+  private readAuthEventId: string | null = null;
+  private readAuthAccepted = false;
+  private readAuthChallenge: string | null = null;
   // Intent flag: true once a live REQ has been written to the socket and not
   // torn down. It tracks *intent*, NOT wire state — the pool's catch-up poll
   // and reconnect re-arm can briefly diverge from it. Named accordingly so it
@@ -454,6 +460,7 @@ export class NostrRelay {
    * aliased.
    */
   setIdentity(identity: {publicKey: string; privateKey: Uint8Array}): void {
+    this.resetReadAuth();
     if(this.privateKey.length) {
       this.privateKey.fill(0);
     }
@@ -477,6 +484,7 @@ export class NostrRelay {
    * old one armed would keep streaming the logged-out account's wraps.
    */
   clearIdentity(): void {
+    this.resetReadAuth();
     if(this.privateKey.length) {
       this.privateKey.fill(0);
     }
@@ -557,6 +565,9 @@ export class NostrRelay {
         // NIP-42: the AUTH challenge is per-connection — a fresh socket must
         // re-authenticate when the relay challenges it again.
         this.authState = 'none';
+        this.readAuthAccepted = false;
+        this.readAuthEventId = null;
+        this.readAuthChallenge = null;
         // Fresh socket — treat as just-heard-from so the first health check
         // doesn't probe a socket we know is alive.
         this.lastInboundAt = Date.now();
@@ -636,6 +647,36 @@ export class NostrRelay {
     return false;
   }
 
+  private sendRequest(id: string, filter: Record<string, unknown>): boolean {
+    const payload = JSON.stringify(['REQ', id, filter]);
+    if(!this.safeSend(payload)) return false;
+    this.requests.set(id, {payload, rejected: false, retried: false});
+    return true;
+  }
+
+  private closeRequest(id: string): void {
+    this.requests.delete(id);
+    this.safeSend(JSON.stringify(['CLOSE', id]));
+  }
+
+  private resetReadAuth(): void {
+    this.requests.clear();
+    this.readAuthEventId = null;
+    this.readAuthAccepted = false;
+    this.readAuthChallenge = null;
+  }
+
+  private retryAuthRejectedRequests(): void {
+    if(!this.readAuthAccepted) return;
+    for(const request of this.requests.values()) {
+      if(!request.rejected || request.retried) continue;
+      if(this.safeSend(request.payload)) {
+        request.retried = true;
+        request.rejected = false;
+      }
+    }
+  }
+
   /**
    * Fresh network context = clean slate for the reconnect backoff. Called by
    * the pool on the resume triggers (visibilitychange -> visible, online).
@@ -665,6 +706,7 @@ export class NostrRelay {
    * Disconnect from the relay
    */
   disconnect(): void {
+    this.resetReadAuth();
     this.log('[NostrRelay] disconnecting');
 
     this.unregisterHealthTriggers();
@@ -934,7 +976,7 @@ export class NostrRelay {
       const timeout = setTimeout(() => {
         this.log.warn('[NostrRelay] query timeout for:', queryId, 'returning', collected.length, 'partial results');
         this.queryResolvers.delete(queryId);
-        this.safeSend(JSON.stringify(['CLOSE', queryId]));
+        this.closeRequest(queryId);
         // A timed-out page is a partial answer: we cannot tell a short page from
         // a truncated one. Flag it EXPLICITLY as timed out — reporting it as a
         // short page (rawCount 0) would read as "range exhausted" up the stack,
@@ -949,7 +991,7 @@ export class NostrRelay {
       };
 
       this.queryResolvers.set(queryId, resolver);
-      this.safeSend(JSON.stringify(['REQ', queryId, filter]));
+      this.sendRequest(queryId, filter);
     });
 
     this.log('[NostrRelay] query page complete:', result.collected.length, 'messages,', result.rawCount, 'raw');
@@ -972,7 +1014,7 @@ export class NostrRelay {
     return new Promise<NostrEvent[]>((resolve) => {
       const timeout = setTimeout(() => {
         this.rawQueryResolvers.delete(queryId);
-        this.safeSend(JSON.stringify(['CLOSE', queryId]));
+        this.closeRequest(queryId);
         resolve(collected);
       }, 10_000);
 
@@ -984,7 +1026,7 @@ export class NostrRelay {
         }
       });
 
-      this.safeSend(JSON.stringify(['REQ', queryId, filter]));
+      this.sendRequest(queryId, filter);
     });
   }
 
@@ -1033,7 +1075,7 @@ export class NostrRelay {
     // so a cold client believed it was subscribed and silently missed the
     // first events. Callers can await whenSubscribed() for the relay's EOSE.
     this.armSubscriptionReady();
-    if(!this.safeSend(JSON.stringify(['REQ', this.subscriptionId, filter]))) {
+    if(!this.sendRequest(this.subscriptionId, filter)) {
       this.log.warn('[NostrRelay] subscribeMessages: REQ not sent (socket not open); will retry');
       return;
     }
@@ -1070,7 +1112,7 @@ export class NostrRelay {
 
     this.log('[NostrRelay] unsubscribing from messages');
 
-    this.safeSend(JSON.stringify(['CLOSE', this.subscriptionId]));
+    this.closeRequest(this.subscriptionId);
     this.liveReqArmed = false;
   }
 
@@ -1239,6 +1281,7 @@ export class NostrRelay {
       this.log.warn('[NostrRelay] relay requested AUTH but no identity is loaded:', this.relayUrl);
       return;
     }
+    if(challenge === this.readAuthChallenge) return;
     try {
       const authEvent = finalizeEvent({
         kind: NOSTR_KIND_AUTH,
@@ -1246,7 +1289,10 @@ export class NostrRelay {
         tags: [['relay', this.relayUrl], ['challenge', challenge]],
         content: ''
       }, this.privateKey);
+      this.readAuthEventId = authEvent.id;
+      this.readAuthAccepted = false;
       if(this.safeSend(JSON.stringify(['AUTH', authEvent]))) {
+        this.readAuthChallenge = challenge;
         this.authState = 'authed';
         this.log('[NostrRelay] answered AUTH challenge for', this.relayUrl);
         this.flushAuthRejectedPublishes();
@@ -1633,7 +1679,7 @@ export class NostrRelay {
           if(queryResolver) {
             this.log('[NostrRelay] EOSE received for query:', subId, 'with', queryResolver.events.length, 'events');
             // Close the query subscription
-            this.safeSend(JSON.stringify(['CLOSE', subId]));
+            this.closeRequest(subId);
             this.queryResolvers.delete(subId);
             // Wait for in-flight async unwraps to finish landing in `events`
             // before resolving — collectQueryEvent is now async (worker
@@ -1642,7 +1688,7 @@ export class NostrRelay {
             Promise.all(queryResolver.inflight).then(() => queryResolver.resolve(queryResolver.events));
           } else if(rawResolver) {
             this.log('[NostrRelay] EOSE received for raw query:', subId, 'with', rawResolver.events.length, 'events');
-            this.safeSend(JSON.stringify(['CLOSE', subId]));
+            this.closeRequest(subId);
             this.rawQueryResolvers.delete(subId);
             rawResolver.resolve(rawResolver.events);
           } else if(subId === this.subscriptionId) {
@@ -1650,6 +1696,20 @@ export class NostrRelay {
             this.subscriptionReady?.resolve(true);
           } else {
             this.log.debug('[NostrRelay] EOSE received for subscription:', subId);
+          }
+          break;
+        }
+        case 'CLOSED': {
+          const [, subId, reason] = message as [string, string, string?];
+          const request = this.requests.get(subId);
+          if(request && typeof reason === 'string' && /^(?:ERROR:\s*)?auth-required:/.test(reason) && !request.retried) {
+            request.rejected = true;
+            // CLOSED may arrive before AUTH, before its OK, or after its OK.
+            // Retry only after the relay accepted our signed authentication.
+            this.retryAuthRejectedRequests();
+          } else {
+            this.requests.delete(subId);
+            if(subId === this.subscriptionId) this.subscriptionReady?.resolve(false);
           }
           break;
         }
@@ -1673,6 +1733,10 @@ export class NostrRelay {
           // surfaced in the console. Now rejections are a warning so misrouted
           // publishes are immediately visible in dev and in CI logs.
           const [, okEventId, accepted, reason] = message as [string, string, boolean, string?];
+          if(okEventId === this.readAuthEventId && accepted === true) {
+            this.readAuthAccepted = true;
+            this.retryAuthRejectedRequests();
+          }
           if(accepted === false) {
             this.log.warn('[NostrRelay] relay REJECTED event', okEventId?.slice(0, 8) + '...', 'reason:', reason || '(no reason)');
             // NIP-42: `auth-required:` means the relay wants an authenticated
@@ -2027,6 +2091,7 @@ export class NostrRelay {
   }
 
   private handleDisconnect(): void {
+    this.resetReadAuth();
     if(this.connectionState === 'disconnected') {
       return;
     }

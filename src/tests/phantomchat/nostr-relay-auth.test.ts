@@ -71,7 +71,7 @@ function sleep(ms: number): Promise<void> {
 /** A relay with identity wired in, connected against the mock socket. */
 async function makeConnectedRelay(): Promise<{relay: NostrRelay; ws: MockWebSocket}> {
   const relay = new NostrRelay(RELAY_URL);
-  (relay as any).privateKey = testPriv;
+  (relay as any).privateKey = new Uint8Array(testPriv);
   (relay as any).publicKey = testPubHex;
   relay.connect();
   await sleep(30); // let the mock onopen fire
@@ -266,4 +266,149 @@ describe('publish read-back verification (issue #130)', () => {
     const [, , filter] = reqs[0] as [string, string, {ids: string[]}];
     expect(filter.ids).toEqual([event.id]);
   });
+});
+
+// A read denied before AUTH is not an empty history: NIP-42 relays terminate
+// that REQ with CLOSED, and the original filter must be issued again.
+describe('NIP-42 authenticated reads', () => {
+  function answerAuth(ws: MockWebSocket, accepted = true): void {
+    ws.simulateMessage(['AUTH', 'read-challenge']);
+    const auth = sentFrames(ws, 'AUTH').at(-1)![1] as NostrEvent;
+    ws.simulateMessage(['OK', auth.id, accepted, accepted ? '' : 'restricted: denied']);
+  }
+
+  test.each(['before', 'after'])('retries a raw query closed %s AUTH acceptance, preserving its filter', async(order) => {
+    const {relay, ws} = await makeConnectedRelay();
+    const filter = {kinds: [30078], '#d': ['catalog'], limit: 3};
+    const pending = relay.queryRawEvents(filter);
+    const id = sentFrames(ws, 'REQ')[0][1] as string;
+    if(order === 'after') answerAuth(ws);
+    ws.simulateMessage(['CLOSED', id, order === 'before' ? 'ERROR: auth-required: requested filter requires authentication' : 'auth-required: authenticate']);
+    if(order === 'before') {
+      expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+      ws.simulateMessage(['AUTH', 'read-challenge']);
+      expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+      const auth = sentFrames(ws, 'AUTH').at(-1)![1] as NostrEvent;
+      ws.simulateMessage(['OK', auth.id, true, '']);
+    }
+    expect(sentFrames(ws, 'REQ')).toEqual([['REQ', id, filter], ['REQ', id, filter]]);
+    const event = makeStoredEvent();
+    ws.simulateMessage(['EVENT', id, event]);
+    ws.simulateMessage(['EOSE', id]);
+    expect(await pending).toEqual([JSON.parse(JSON.stringify(event))]);
+    relay.disconnect();
+  });
+
+  test('recovers the live subscription without replacing its readiness waiter', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    relay.subscribeMessages();
+    const ready = relay.whenSubscribed(500);
+    const request = sentFrames(ws, 'REQ')[0];
+    ws.simulateMessage(['CLOSED', request[1], 'auth-required: authenticate']);
+    answerAuth(ws);
+    expect(sentFrames(ws, 'REQ')).toEqual([request, request]);
+    ws.simulateMessage(['EOSE', request[1]]);
+    expect(await ready).toBe(true);
+    relay.disconnect();
+  });
+
+  test('does not retry after rejected or unrelated authentication acknowledgments', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    relay.subscribeMessages();
+    const id = sentFrames(ws, 'REQ')[0][1];
+    ws.simulateMessage(['CLOSED', id, 'auth-required: authenticate']);
+    answerAuth(ws, false);
+    ws.simulateMessage(['OK', 'unrelated', true, '']);
+    expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+    relay.disconnect();
+  });
+
+  test('never loops on a second rejection or retries permanent access failures', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    relay.subscribeMessages();
+    const id = sentFrames(ws, 'REQ')[0][1];
+    ws.simulateMessage(['CLOSED', id, 'auth-required: authenticate']);
+    answerAuth(ws);
+    ws.simulateMessage(['CLOSED', id, 'auth-required: still denied']);
+    answerAuth(ws);
+    expect(sentFrames(ws, 'REQ')).toHaveLength(2);
+    relay.disconnect();
+    const next = await makeConnectedRelay();
+    next.relay.subscribeMessages();
+    next.ws.simulateMessage(['CLOSED', sentFrames(next.ws, 'REQ')[0][1], 'restricted: denied']);
+    answerAuth(next.ws);
+    expect(sentFrames(next.ws, 'REQ')).toHaveLength(1);
+    next.relay.disconnect();
+  });
+
+  test('completed reads cannot be replayed by a late CLOSED and AUTH', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    const pending = relay.queryRawEvents({kinds: [30078]});
+    const id = sentFrames(ws, 'REQ')[0][1];
+    ws.simulateMessage(['EOSE', id]);
+    await pending;
+    ws.simulateMessage(['CLOSED', id, 'auth-required: late']);
+    answerAuth(ws);
+    expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+    relay.disconnect();
+  });
+
+  test('discarded identity requests cannot be replayed under the next account', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    relay.subscribeMessages();
+    const old = sentFrames(ws, 'REQ')[0];
+    ws.simulateMessage(['CLOSED', old[1], 'auth-required: authenticate']);
+    const key = generateSecretKey();
+    relay.setIdentity({publicKey: getPublicKey(key), privateKey: key});
+    answerAuth(ws);
+    const reqs = sentFrames(ws, 'REQ');
+    expect(reqs).toHaveLength(2);
+    expect((reqs[1][2] as Record<string, unknown>)['#p']).toEqual([getPublicKey(key)]);
+    relay.disconnect();
+  });
+
+  test('retries paginated history without reporting an unauthenticated empty range', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    const pending = relay.getMessagesPaged();
+    const request = sentFrames(ws, 'REQ')[0];
+    ws.simulateMessage(['CLOSED', request[1], 'auth-required: authenticate']);
+    answerAuth(ws);
+    expect(sentFrames(ws, 'REQ')).toEqual([request, request]);
+    ws.simulateMessage(['EOSE', request[1]]);
+    expect((await pending).outcome).toBe('exhausted');
+    relay.disconnect();
+  });
+
+  test('timed-out requests are never resurrected by later authentication', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    vi.useFakeTimers();
+    try {
+      const pending = relay.queryRawEvents({kinds: [30078]});
+      const id = sentFrames(ws, 'REQ')[0][1];
+      ws.simulateMessage(['CLOSED', id, 'auth-required: authenticate']);
+      await vi.advanceTimersByTimeAsync(10001);
+      expect(await pending).toEqual([]);
+      answerAuth(ws);
+      expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+    } finally {
+      relay.disconnect();
+      vi.useRealTimers();
+    }
+  });
+
+
+  test('answers a repeated challenge once and preserves its successful authentication', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    relay.subscribeMessages();
+    const id = sentFrames(ws, 'REQ')[0][1];
+    answerAuth(ws);
+    ws.simulateMessage(['AUTH', 'read-challenge']);
+    expect(sentFrames(ws, 'AUTH')).toHaveLength(1);
+    const auth = sentFrames(ws, 'AUTH')[0][1] as NostrEvent;
+    ws.simulateMessage(['OK', auth.id, false, 'error: already authenticated']);
+    ws.simulateMessage(['CLOSED', id, 'ERROR: auth-required: requested filter requires authentication']);
+    expect(sentFrames(ws, 'REQ')).toHaveLength(2);
+    relay.disconnect();
+  });
+
 });
