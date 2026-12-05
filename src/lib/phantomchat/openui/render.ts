@@ -19,7 +19,7 @@
 
 import {createParser} from '@openuidev/lang-core';
 import {PHANTOM_CARDS_V1_SCHEMA} from './schema';
-import {readableLabel, type CardActionPayload} from './wire';
+import {CardActionTooLargeError, readableLabel, type CardActionPayload} from './wire';
 
 export type CardContext = {
   /** Send the action back to the phantom as the person's next message. */
@@ -368,6 +368,11 @@ function renderForm(p: Record<string, any>, state: {nodes: number, title: string
   const submit = el('button', 'openui-button openui-button-primary', submitLabel);
   submit.type = 'submit';
   form.append(submit);
+  // Why the last submit did not go out (role=alert so screen readers hear it).
+  const note = el('div', 'openui-form-error');
+  note.setAttribute('role', 'alert');
+  note.hidden = true;
+  form.append(note);
 
   let sheet: HTMLElement | undefined;
   let opener: HTMLButtonElement | undefined;
@@ -376,6 +381,8 @@ function renderForm(p: Record<string, any>, state: {nodes: number, title: string
     e.stopPropagation();
     if(submit.disabled) return;
     submit.disabled = true;
+    note.hidden = true;
+    note.textContent = '';
     form.classList.add('is-sent');
     form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-openui-field]').forEach((f) => f.disabled = true);
     const values = collectValues(form);
@@ -387,7 +394,15 @@ function renderForm(p: Record<string, any>, state: {nodes: number, title: string
       opener.disabled = true;
       opener.classList.add('is-sent');
     }
-    void Promise.resolve(ctx.onAction(payload, readable)).catch(() => {
+    let sent: Promise<void>;
+    try {
+      sent = Promise.resolve(ctx.onAction(payload, readable));
+    } catch(err) {
+      sent = Promise.reject(err);
+    }
+    void sent.catch((err: unknown) => {
+      note.textContent = err instanceof CardActionTooLargeError ? err.message : 'Could not send. Try again.';
+      note.hidden = false;
       if(opener) {
         opener.disabled = false;
         opener.classList.remove('is-sent');

@@ -204,6 +204,14 @@ $openui-palette: var(--primary-color), #2e9e5b, #d99a1e, #8e5cd9, #d64545, #3ab0
   &.is-sent { opacity: .7; }
 }
 
+// Why a submit did not go out (render.ts renderForm).
+.openui-form-error {
+  font-size: .8125em;
+  color: var(--openui-bad, #d64545);
+
+  &[hidden] { display: none; }
+}
+
 .openui-field {
   display: flex;
   flex-direction: column;

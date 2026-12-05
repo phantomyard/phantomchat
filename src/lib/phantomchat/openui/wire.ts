@@ -50,9 +50,70 @@ function base64ToUtf8(b64: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** The marker line for an action. */
+/**
+ * Limits phantombot applies to an action (`src/channels/openui.ts`): it drops
+ * a payload over 4096 bytes of JSON outright, and reads at most 32 values of
+ * at most 1000 chars. The app keeps under them, so a sent action is always one
+ * the phantom acts on, never a silent no-op.
+ */
+export const MAX_ACTION_JSON_BYTES = 4096;
+export const MAX_ACTION_VALUES = 32;
+export const MAX_ACTION_VALUE_CHARS = 1000;
+
+/** An action that cannot be cut down to fit (`fitActionPayload`). */
+export class CardActionTooLargeError extends Error {
+  constructor() {
+    super('Too long to send. Shorten your answers and try again.');
+    this.name = 'CardActionTooLargeError';
+  }
+}
+
+const jsonBytes = (o: unknown) => new TextEncoder().encode(JSON.stringify(o)).length;
+
+/**
+ * The action as phantombot will accept it: at most 32 values of at most 1000
+ * chars, then the longest text values trimmed until the JSON fits in 4096
+ * bytes. Undefined when even that cannot fit (the ids/labels alone are too big).
+ */
+export function fitActionPayload(action: CardActionPayload): CardActionPayload | undefined {
+  let out: CardActionPayload = action;
+  if(action.values) {
+    const values: Record<string, string | boolean> = {};
+    for(const [k, v] of Object.entries(action.values).slice(0, MAX_ACTION_VALUES)) {
+      values[k] = typeof v === 'string' ? Array.from(v).slice(0, MAX_ACTION_VALUE_CHARS).join('') : v;
+    }
+    out = {...action, values};
+  }
+  let size = jsonBytes(out);
+  for(let guard = 0; size > MAX_ACTION_JSON_BYTES && out.values && guard < 10000; ++guard) {
+    let longest: string | undefined;
+    let len = 0;
+    for(const [k, v] of Object.entries(out.values)) {
+      if(typeof v === 'string' && v.length > len) {
+        longest = k;
+        len = v.length;
+      }
+    }
+    if(longest === undefined) break;
+    const chars = Array.from(out.values[longest] as string);
+    // Each char cut saves at least one byte of JSON; cut the excess (and at
+    // least a few) from the longest answer, then measure again.
+    const cut = Math.max(8, size - MAX_ACTION_JSON_BYTES);
+    out = {...out, values: {...out.values, [longest]: chars.slice(0, Math.max(0, chars.length - cut)).join('')}};
+    size = jsonBytes(out);
+  }
+  return size <= MAX_ACTION_JSON_BYTES ? out : undefined;
+}
+
+/**
+ * The marker line for an action, cut down to phantombot's limits
+ * (`fitActionPayload`). Throws CardActionTooLargeError when it cannot fit,
+ * so the card can say so instead of sending a marker the phantom would drop.
+ */
 export function encodeActionMarker(action: CardActionPayload): string {
-  return `[openui-action:${utf8ToBase64(JSON.stringify(action))}]`;
+  const fitted = fitActionPayload(action);
+  if(!fitted) throw new CardActionTooLargeError();
+  return `[openui-action:${utf8ToBase64(JSON.stringify(fitted))}]`;
 }
 
 /** Remove a trailing action marker line for display. Text without one is returned as-is. */

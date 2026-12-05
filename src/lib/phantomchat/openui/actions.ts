@@ -16,6 +16,9 @@ import {isGroupPeer} from '@lib/phantomchat/group-types';
 import {encodeActionMarker, readableLabel, type CardActionPayload} from './wire';
 
 export async function sendCardAction(cardEl: HTMLElement, payload: CardActionPayload, readable: string): Promise<void> {
+  // Encode first: an action phantombot would drop is refused here, before
+  // anything is sent, and the card says so (render.ts).
+  const marker = encodeActionMarker(payload);
   const chat = appImManager.chat;
   const bubble = cardEl.closest<HTMLElement>('.bubble');
   const peerId = chat?.peerId;
@@ -31,6 +34,6 @@ export async function sendCardAction(cardEl: HTMLElement, payload: CardActionPay
   }
   await rootScope.managers.appMessagesManager.sendText({
     ...chat.getMessageSendingParams(),
-    text: `${line}\n${encodeActionMarker(payload)}`
+    text: `${line}\n${marker}`
   });
 }

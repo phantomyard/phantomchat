@@ -28,8 +28,8 @@ import {renderMarkdownTables} from '@lib/phantomchat/markdown-tables';
 import {renderCard, parseCard} from '@lib/phantomchat/openui/render';
 import {PHANTOM_CARDS_V1_COMPONENTS} from '@lib/phantomchat/openui/schema';
 import {
-  capsTag, decodeActionMarker, encodeActionMarker, hasCard, OPENUI_CAP, readableLabel, stripActionMarker, summaryText,
-  type CardActionPayload
+  capsTag, CardActionTooLargeError, decodeActionMarker, encodeActionMarker, hasCard, MAX_ACTION_JSON_BYTES,
+  OPENUI_CAP, readableLabel, stripActionMarker, summaryText, type CardActionPayload
 } from '@lib/phantomchat/openui/wire';
 import {wrapNip17Message, wrapGroupMessage, wrapV2, unwrapV2, unwrapNip17Message} from '@lib/phantomchat/nostr-crypto';
 import {generateSecretKey, getPublicKey} from 'nostr-tools/pure';
@@ -177,6 +177,55 @@ describe('buttons and forms run on the phantom side', () => {
       values: {env: 'dev', note: 'ship *it*', force: true, when: ''}});
     // Markdown-safe readable line (the app parses Markdown on send).
     expect(readable).toBe('▸ Deploy: env dev, note ship it, force yes, when -');
+  });
+
+  const LONG_FORM = 'root = Card("Feedback", [f])\nf = Form("feedback", [a, b, c, d, e], "Send")\n' +
+    ['a', 'b', 'c', 'd', 'e'].map((n) => `${n} = Input("${n}", "Q ${n}")`).join('\n');
+  const marked = (payload: CardActionPayload) => decodeActionMarker(`x\n${encodeActionMarker(payload)}`)!;
+
+  it('a five-field long-answer form still reaches the phantom: values trimmed to its 4 KB limit', async() => {
+    // What sendCardAction does with the payload (encode before sending).
+    const sent: string[] = [];
+    const card = renderCard(LONG_FORM, {onAction: async(p) => { sent.push(encodeActionMarker(p)); }, coarse: false})!;
+    card.querySelectorAll<HTMLInputElement>('input').forEach((i, n) => i.value = String(n).repeat(1000));
+    card.querySelector('form')!.dispatchEvent(new Event('submit', {cancelable: true}));
+    await flush();
+    expect(sent).toHaveLength(1);
+    const back = decodeActionMarker(`x\n${sent[0]}`)!;
+    expect(back).toBeDefined();
+    expect(new TextEncoder().encode(JSON.stringify(back)).length).toBeLessThanOrEqual(MAX_ACTION_JSON_BYTES);
+    expect(Object.keys(back.values!)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    // Trimmed answers are prefixes of what the person typed.
+    for(const [k, v] of Object.entries(back.values!)) expect(String(v)).toBe(String('abcde'.indexOf(k)).repeat((v as string).length));
+  });
+
+  it('values are clipped to 32 of 1000 chars, multibyte answers included', () => {
+    const values: Record<string, string> = {};
+    for(let i = 0; i < 40; ++i) values[`f${i}`] = 'é';
+    values.f0 = 'ü'.repeat(3000);
+    const back = marked({v: 1, kind: 'form', action: 'x', values});
+    expect(Object.keys(back.values!)).toHaveLength(32);
+    expect(new TextEncoder().encode(JSON.stringify(back)).length).toBeLessThanOrEqual(MAX_ACTION_JSON_BYTES);
+    expect((back.values!.f0 as string).length).toBeLessThanOrEqual(1000);
+    expect(back.values!.f31).toBe('é');
+  });
+
+  it('an action that cannot fit is refused, and the form says so and can be retried', async() => {
+    expect(() => encodeActionMarker({v: 1, kind: 'button', action: 'x'.repeat(5000)})).toThrow(CardActionTooLargeError);
+    const onAction = vi.fn(async(p: CardActionPayload) => { encodeActionMarker({...p, action: 'x'.repeat(5000)}); });
+    const card = renderCard(LONG_FORM, {onAction, coarse: false})!;
+    const form = card.querySelector('form')!;
+    const submit = form.querySelector('button[type=submit]') as HTMLButtonElement;
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    await flush();
+    const note = form.querySelector('.openui-form-error') as HTMLElement;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain('Too long to send');
+    expect(submit.disabled).toBe(false);
+    expect(form.querySelector<HTMLInputElement>('input')!.disabled).toBe(false);
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    expect(note.hidden).toBe(true);
+    expect(onAction).toHaveBeenCalledTimes(2);
   });
 
   it('on a touch screen a form with more than 3 fields opens in a bottom sheet', () => {
