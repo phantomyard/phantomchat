@@ -69,8 +69,8 @@
     },
     "src/lang.ts": {
       "stable": "6829afd89766d813b1f5dea90f440b415a2f486bf1e84ae8f01cb9a3c102dc5b",
-      "preview": "b62635ea8ea8b06ffe18e6711f2c438ddee8420b363e9d85abe0bc326ca24c64",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "a1eebb7e8a038e341d1d74bb8b483e584150fa9760b3622dc25f71d3476ed939",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #526: message-menu 'Select' relabelled 'Select messages' (new lang key Message.Context.SelectMessages); label text only, no stored state."
     },
     "src/lib/appDialogsManager.ts": {
       "stable": "9f62067691fbdeebe6589956d1678b727140e8045143ce8cb04bd285bf44ab79",
@@ -444,8 +444,8 @@
     },
     "src/components/chat/contextMenu.ts": {
       "stable": "a31ed6dc682452ca5a02b0f2bbc2c23d18caaab1bf838d6ee9f1ba72758aeb65",
-      "preview": "b423bab1fb008082c4cc3f2f5f4e52db6718b4e5bb66fd7ff5ced4c1ef07de7d",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only."
+      "preview": "060c0beba0f489a7327e8cf80e693adc5196adbc81037f8884a894b71b346987",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only. #526: message-menu 'Select' relabelled 'Select messages' (new lang key Message.Context.SelectMessages); label text only, no stored state."
     },
     "src/lib/phantomchat/session-column-reveal.ts": {
       "stable": "absent",
