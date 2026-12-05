@@ -1299,7 +1299,7 @@
     },
     "src/lib/phantomchat/openui/actions.ts": {
       "stable": "absent",
-      "preview": "a1c3b2c2eae130d034fd420a0da5a2b4dbdcb978c1f9951acf3880a74ae6d244",
+      "preview": "4c40bab7c58bbc30483f14a824c77deaec4e775c298df9a20c7c00058721dea3",
       "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/placeholder.ts": {
@@ -1309,7 +1309,7 @@
     },
     "src/lib/phantomchat/openui/render.ts": {
       "stable": "absent",
-      "preview": "a3d8a02856c94eb52f6d1ed154ebbc0ff9cf3c0b3de10accde47e2f4f38c1f04",
+      "preview": "2159a9b5a656d33f6039cfc9cdedb40055b4ba328d300c6120dd25a185e2789a",
       "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/schema.ts": {
@@ -1319,7 +1319,7 @@
     },
     "src/lib/phantomchat/openui/wire.ts": {
       "stable": "absent",
-      "preview": "c4dd4651e4d51339fce6d5cde6ae5a097bbc9b309517ee7a3f8c5045098774a5",
+      "preview": "b2413242bdeaf2daa0bd5edd205edaabe8a92e9d715555cbedb33bfe37fdab13",
       "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
     },
     "src/lib/serviceWorker/phantomchat-push.ts": {
