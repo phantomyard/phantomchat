@@ -38,7 +38,7 @@ import positionMenu, {MenuPositionPadding} from '@helpers/positionMenu';
 import contextMenuController from '@helpers/contextMenuController';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {shouldLongPressOpenMessageMenu} from '@lib/phantomchat/touchPress';
-import {openTextSelectSheet, startBubbleTextSelection} from '@lib/phantomchat/textSelect';
+import {bubbleSelectableText, openTextSelectSheet, startBubbleTextSelection} from '@lib/phantomchat/textSelect';
 import {summaryText} from '@lib/phantomchat/openui/wire';
 import filterAsync from '@helpers/array/filterAsync';
 import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
@@ -1758,8 +1758,10 @@ export default class ChatContextMenu {
 
   private onSelectTextClick = () => {
     const bubble = findUpClassName(this.target, 'bubble');
-    const text = summaryText((this.message as Message.message).message || '');
     if(!IS_APPLE_MOBILE && bubble && startBubbleTextSelection(bubble)) return;
+    // The sheet shows what is on screen (summary + card text, no controls);
+    // the summary is only the fallback when the bubble is not drawn.
+    const text = bubbleSelectableText(bubble, summaryText((this.message as Message.message).message || ''));
     if(text) openTextSelectSheet(text);
   };
 

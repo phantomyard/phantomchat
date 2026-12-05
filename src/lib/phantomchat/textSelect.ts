@@ -62,6 +62,57 @@ export function startBubbleTextSelection(bubble: HTMLElement, doc: Document = do
   return true;
 }
 
+/** What never goes into "Select text": controls, the forwarded note,
+ * chart drawings, and the bubble's own time/reactions. */
+const NOT_SELECTABLE = [
+  'button', 'input', 'select', 'textarea', 'option', 'svg', 'script', 'style',
+  '.time', '.reactions', '.bubble-name-rank', '.openui-card-inert-note'
+].join(',');
+const BLOCK_TAGS = new Set(['DIV', 'P', 'LI', 'TR', 'TABLE', 'FIGURE', 'FIGCAPTION', 'PRE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'FORM', 'LABEL', 'SECTION', 'HEADER', 'FOOTER', 'UL', 'OL']);
+const CELL_TAGS = new Set(['TD', 'TH']);
+
+/**
+ * The text a person can see in a rendered message: the summary AND the card's
+ * text (titles, stats, badges, table cells, field labels), without buttons,
+ * inputs, chart drawings or the timestamp. Reads the DOM, so it is exactly
+ * what is on screen, not the card's source. Block elements become new lines,
+ * table cells are tab-separated.
+ */
+export function visibleMessageText(textEl: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if(node.nodeType === 3) {
+      parts.push(node.nodeValue || '');
+      return;
+    }
+    if(!(node instanceof Element)) return;
+    if(node.matches(NOT_SELECTABLE)) return;
+    if(node.tagName === 'BR') {
+      parts.push('\n');
+      return;
+    }
+    const block = BLOCK_TAGS.has(node.tagName);
+    const cell = CELL_TAGS.has(node.tagName);
+    if(block) parts.push('\n');
+    node.childNodes.forEach(walk);
+    if(block) parts.push('\n');
+    else if(cell) parts.push('\t');
+  };
+  textEl.childNodes.forEach(walk);
+  return parts.join('')
+  .replace(/[ \t]+\n/g, '\n')
+  .replace(/\n[ \t]+/g, '\n')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
+}
+
+/** The bubble's visible text for the sheet; `fallback` when there is none. */
+export function bubbleSelectableText(bubble: Element | null | undefined, fallback: string): string {
+  const textEl = bubble?.querySelector('.message');
+  const text = textEl ? visibleMessageText(textEl) : '';
+  return text || fallback;
+}
+
 /** iOS: show `text` in a sheet where native long-press selection works. */
 export function openTextSelectSheet(text: string, doc: Document = document): HTMLElement {
   endTextSelection();

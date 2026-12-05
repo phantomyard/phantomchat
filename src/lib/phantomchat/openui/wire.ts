@@ -209,18 +209,57 @@ export function decodeActionMarker(text: string): CardActionPayload | undefined 
   }
 }
 
-const CARD_FENCE_RE = /(^|\n)[ \t]*(```|~~~)[ \t]*openui(?:-forwarded)?[ \t]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
+/**
+ * parseMarkdown's MARKDOWN_REG_EXP (lib/richTextProcessor/index.ts), copied
+ * because this module runs in the service worker and the crypto worker, where
+ * that index (and its emoji regex) is not wanted. A test pins the two
+ * identical, so a parser change fails CI here instead of drifting.
+ */
+export const CARD_MARKDOWN_REG_EXP = /(^|\s|\n)(````?)([\s\S]+?)(````?)([\s\n\.,:?!;]|$)|(^|\s|\x01)(`|~~|\*\*|__|_-_|\|\|)([^\n]+?)\7([\x01\s\.,:?!;]|$)|@(\d+)\s*\((.+?)\)|(\[(.+?)\]\((.+?)\))/m;
+
+/** A card fence as the app's Markdown parser sees it (offsets into the raw text). */
+type CardFence = {start: number, end: number, languageStart: number, language: string};
+
+/**
+ * Every card fence in `text`, found by walking it EXACTLY as parseMarkdown
+ * does (same regex, same advance), so this agrees with what the renderer
+ * draws: a fence opened mid-line after the summary ("Summary ```openui"), a
+ * four-backtick fence, and whatever else the parser accepts. A second
+ * hand-written fence regex here drifted from the parser once (PR #525 review);
+ * do not reintroduce one.
+ */
+function findCardFences(text: string): CardFence[] {
+  const out: CardFence[] = [];
+  if(!text || !text.includes('openui')) return out;
+  let raw = text, base = 0, match: RegExpMatchArray | null;
+  while(raw && (match = raw.match(CARD_MARKDOWN_REG_EXP))) {
+    const ws = match[1] || '';
+    const at = (match.index ?? 0) + ws.length;
+    const value = match[0].slice(ws.length);
+    if(match[3] && !/^`*$/.test(match[3])) {
+      const language = match[3].match(/(.*?)\n/)?.[1] || '';
+      if(language === OPENUI_LANGUAGE || language === OPENUI_FORWARDED_LANGUAGE) {
+        const start = base + at;
+        out.push({
+          start,
+          end: start + match[2].length + match[3].length + match[4].length,
+          languageStart: start + match[2].length,
+          language
+        });
+      }
+    }
+    const advance = at + value.length;
+    if(advance <= 0) break;
+    raw = raw.slice(advance);
+    base += advance;
+  }
+  return out;
+}
 
 /** Does this text hold a card? */
 export function hasCard(text: string): boolean {
-  if(!text || !text.includes('openui')) return false;
-  CARD_FENCE_RE.lastIndex = 0;
-  const hit = CARD_FENCE_RE.test(text);
-  CARD_FENCE_RE.lastIndex = 0;
-  return hit;
+  return findCardFences(text).length > 0;
 }
-
-const LIVE_FENCE_OPEN_RE = /(^|\n)([ \t]*(?:```|~~~)[ \t]*)openui([ \t]*)(?=\n)/g;
 
 /**
  * Relabel every live card fence in `text` as forwarded, so the copy that lands
@@ -228,8 +267,13 @@ const LIVE_FENCE_OPEN_RE = /(^|\n)([ \t]*(?:```|~~~)[ \t]*)openui([ \t]*)(?=\n)/
  * fences and all other text are left as they are.
  */
 export function markCardsForwarded(text: string): string {
-  if(!text || !text.includes('openui')) return text;
-  return text.replace(LIVE_FENCE_OPEN_RE, (_m, lead: string, open: string, tail: string) => `${lead}${open}${OPENUI_FORWARDED_LANGUAGE}${tail}`);
+  const live = findCardFences(text).filter((f) => f.language === OPENUI_LANGUAGE);
+  let out = text;
+  for(let i = live.length - 1; i >= 0; --i) {
+    const at = live[i].languageStart;
+    out = out.slice(0, at) + OPENUI_FORWARDED_LANGUAGE + out.slice(at + OPENUI_LANGUAGE.length);
+  }
+  return out;
 }
 
 /**
@@ -240,8 +284,10 @@ export function markCardsForwarded(text: string): string {
 export function summaryText(text: string): string {
   if(!text) return text;
   let out = stripActionMarker(text);
-  if(hasCard(out)) {
-    out = out.replace(CARD_FENCE_RE, (_m, lead: string) => lead).replace(/\n{3,}/g, '\n\n').trim();
+  const fences = findCardFences(out);
+  if(fences.length) {
+    for(let i = fences.length - 1; i >= 0; --i) out = out.slice(0, fences[i].start) + out.slice(fences[i].end);
+    out = out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     if(!out) out = '📊 Card';
   }
   return out;

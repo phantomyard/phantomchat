@@ -25,10 +25,11 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {renderMarkdownStructures} from '@lib/phantomchat/markdown-structures';
 import {renderMarkdownTables} from '@lib/phantomchat/markdown-tables';
 import {renderCard, FORWARDED_NOTE} from '@lib/phantomchat/openui/render';
-import {markCardsForwarded, summaryText, hasCard, encodeActionMarker, OPENUI_FORWARDED_LANGUAGE} from '@lib/phantomchat/openui/wire';
+import {markCardsForwarded, summaryText, hasCard, encodeActionMarker, OPENUI_FORWARDED_LANGUAGE, CARD_MARKDOWN_REG_EXP} from '@lib/phantomchat/openui/wire';
+import {MARKDOWN_REG_EXP} from '@lib/richTextProcessor';
 import {forwardPhantomChatMessages, forwardedText} from '@lib/phantomchat/forward-messages';
 import {shouldLongPressOpenMessageMenu} from '@lib/phantomchat/touchPress';
-import {startBubbleTextSelection, endTextSelection, openTextSelectSheet, TEXT_SELECTING_CLASS} from '@lib/phantomchat/textSelect';
+import {startBubbleTextSelection, endTextSelection, openTextSelectSheet, TEXT_SELECTING_CLASS, bubbleSelectableText} from '@lib/phantomchat/textSelect';
 
 const SRC = [
   'root = Card("Ship", [b, f])',
@@ -100,6 +101,32 @@ describe('forwarded cards: drawn, actions off', () => {
     await flush();
     expect(live.querySelector('.openui-card-root')!.classList.contains('is-inert')).toBe(false);
   });
+
+  // Every fence form the parser draws as a card (Kai, #525 review): the
+  // opening fence on the summary line, and a four-backtick fence.
+  const OTHER_FORMS: [string, string][] = [
+    ['opening fence on the summary line', `Ship status. \`\`\`openui\n${SRC}\n\`\`\``],
+    ['four-backtick fence', `Ship status.\n\`\`\`\`openui\n${SRC}\n\`\`\`\``]
+  ];
+  it.each(OTHER_FORMS)('%s: draws live, and forwarded draws with every control off', async(_name, text) => {
+    const live = renderBubble(text);
+    await flush();
+    expect(live.querySelector('.openui-card-root')!.classList.contains('is-inert')).toBe(false);
+
+    const fwd = renderBubble(forwardedText(text));
+    await flush();
+    const root = fwd.querySelector('.openui-card-root')!;
+    expect(root).not.toBeNull();
+    expect(root.classList.contains('is-inert')).toBe(true);
+    root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input').forEach((c) => expect(c.disabled).toBe(true));
+    expect(hasCard(text)).toBe(true);
+    expect(summaryText(text)).toBe('Ship status.');
+  });
+
+  it('the fence finder uses the parser\'s own regex', () => {
+    expect(CARD_MARKDOWN_REG_EXP.source).toBe(MARKDOWN_REG_EXP.source);
+    expect(CARD_MARKDOWN_REG_EXP.flags).toBe(MARKDOWN_REG_EXP.flags);
+  });
 });
 
 describe('"Select text" from the message menu', () => {
@@ -149,7 +176,32 @@ describe('"Select text" from the message menu', () => {
     expect(startBubbleTextSelection(empty)).toBe(false);
   });
 
-  it('iOS sheet shows the text (summary only for a card) and closes', () => {
+  it('iOS sheet text is what is on screen: summary + card text, no controls or time', async() => {
+    const text = 'Summary\n```openui\nroot = Card("Totals", [s, b])\ns = Stat("Count", "42")\nb = Button("Approve", "ok")\n```';
+    const b = document.createElement('div');
+    b.className = 'bubble';
+    const message = document.createElement('div');
+    message.className = 'message';
+    message.append(renderBubble(text));
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = '09:15';
+    message.append(time);
+    b.append(message);
+    await flush();
+    const got = bubbleSelectableText(b, summaryText(text));
+    expect(got).toContain('Summary');
+    expect(got).toContain('Totals');
+    expect(got).toContain('Count');
+    expect(got).toContain('42');
+    expect(got).not.toContain('Approve');
+    expect(got).not.toContain('09:15');
+    expect(got).not.toContain('root =');
+    // not drawn = the summary
+    expect(bubbleSelectableText(null, 'Summary')).toBe('Summary');
+  });
+
+  it('iOS sheet shows the text and closes', () => {
     const sheet = openTextSelectSheet(summaryText(CARD));
     expect(sheet.querySelector('.pc-text-sheet-text')!.textContent).toBe('Ship status.');
     sheet.querySelector<HTMLButtonElement>('.pc-text-sheet-close')!.click();
