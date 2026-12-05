@@ -78,8 +78,11 @@ rejection is not proof of per-key revocation support.
 - Native Chromium private-upload outage testing used the existing public
   `nostr.download` fallback and passed encrypted upload/download/decrypt/render
   and owner deletion. A client prerequisite discovered during Nostr testing
-  requires retrying auth-rejected reads after successful NIP-42 authentication;
+  is [PhantomChat #529](https://github.com/phantomyard/phantomchat/pull/529),
+  retrying auth-rejected reads after successful NIP-42 authentication;
   native v2 send/read/reconnect/decrypt passed with that separate fix.
+- Release a client build containing #529 before publishing the root canonical
+  lists; a Preview-only code release does not upgrade existing Stable clients.
 - Pending before production activation: merge/rebase the read-auth prerequisite,
   exact-head independent reviews/CI, actual PBOT and
   POPS test-build resolved-list/use evidence, configured alert delivery, then
