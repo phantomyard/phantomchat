@@ -74,7 +74,10 @@ rejection is not proof of per-key revocation support.
 - A real v2 Nostr outage fired `PhantomRelayReplicasUnavailable` after its
   five-minute hold, reached Alertmanager, and resolved after recovery. Both v2
   services are healthy again. Alertmanager routes everything to `null`, so
-  human delivery remains blocked until an approved receiver is configured.
+  human delivery is deliberately unconfigured: the principal explicitly declined
+  notification routing. Alert delivery is not an activation gate. Kubernetes
+  readiness/liveness probes are active on both server/policy containers in v2
+  and production; both StatefulSets were Ready on the final read-only check.
 - Native Chromium private-upload outage testing used the existing public
   `nostr.download` fallback and passed encrypted upload/download/decrypt/render
   and owner deletion. A client prerequisite discovered during Nostr testing
@@ -83,8 +86,24 @@ rejection is not proof of per-key revocation support.
   native v2 send/read/reconnect/decrypt passed with that separate fix.
 - Release a client build containing #529 before publishing the root canonical
   lists; a Preview-only code release does not upgrade existing Stable clients.
-- Pending before production activation: merge/rebase the read-auth prerequisite,
-  exact-head independent reviews/CI, actual PBOT and
-  POPS test-build resolved-list/use evidence, configured alert delivery, then
-  explicit production promotion approval. This document does not claim that
-  these pending checks passed or that the lists are already live.
+- Unchanged PhantomOps main transport passed v2 existing-key authentication,
+  encrypted publish/live read and reconnect history/decrypt. Its canonical
+  loaders resolved this candidate's eight relays and six Blossom servers from
+  an isolated HTTP server. Its actual Blossom helper passed encrypted
+  upload/download/hash/decrypt and owner deletion with a disposable identity.
+- Unchanged phantombot v1.1.530 canonical loaders resolved the same candidate;
+  its actual encryption/uploader passed v2 upload/download/decrypt and cleanup.
+  A real AuthGuardedSimplePool/transport probe exposed a server compatibility
+  defect: Strfry prepends `ERROR: ` to `auth-required:` CLOSED reasons, preventing
+  nostr-tools' existing read retry. [PhantomOps #421](https://github.com/phantomyard/phantomops/pull/421)
+  fixes the relay response, without client changes, new credentials or changed
+  admission. The unchanged phantombot transport passed encrypted live delivery
+  and reconnect history against the actual patched relay container. The
+  regression fails against the old image and passes against the patched one.
+- The combined #528 + #529 tree merges cleanly; 201 focused relay/auth/media
+  tests pass. Neither candidate canonical list has been published.
+- Before production activation: exact-head independent reviews/CI; deploy the
+  reviewed #421 immutable image through kubernetes-apps and repeat the actual
+  client probe on v2; release the #529 client fix before root-list publication;
+  execute the merged-main backup wrapper; then explicit production image/list
+  promotion approval. No additional relay secret is needed by any client.
