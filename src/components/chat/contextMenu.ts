@@ -1016,7 +1016,7 @@ export default class ChatContextMenu {
       withSelection: true
     }, {
       icon: 'select',
-      text: 'Message.Context.Select',
+      text: 'Message.Context.SelectMessages',
       onClick: this.onSelectClick,
       verify: () => !(this.message as Message.messageService).action && !this.isSelected && this.isSelectable,
       withSelection: true

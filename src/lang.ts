@@ -3510,6 +3510,7 @@ const lang = {
   'ManageLinks.DeleteAll.Confirm': 'Are you sure you want to delete all revoked links?',
   'Message.Context.Select': 'Select',
   'Message.Context.SelectText': 'Select text',
+  'Message.Context.SelectMessages': 'Select messages',
   'Message.Context.Pin': 'Pin',
   'Message.Context.Unpin': 'Unpin',
   'Message.Context.Goto': 'Show in chat',
