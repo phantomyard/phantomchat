@@ -15,10 +15,16 @@
  *   in the text because the text is the one thing every send path (relay, P2P,
  *   offline queue) carries verbatim; this app hides the line when displaying.
  *   The phantom runs any tool, never the browser.
+ * - FORWARD: forwarding re-sends the text, so a forwarded card's fence is
+ *   relabelled ```openui-forwarded (markCardsForwarded). Every app draws it
+ *   with its buttons and form OFF: its actions belong to the phantom that drew
+ *   it in the original chat, never to whoever is in the chat it lands in.
  */
 
 export const OPENUI_CAP = 'openui:1';
 export const OPENUI_LANGUAGE = 'openui';
+/** Fence language of a FORWARDED card: drawn, but its actions are off. */
+export const OPENUI_FORWARDED_LANGUAGE = 'openui-forwarded';
 
 /** The rumor tag this app adds to every message it sends. */
 export function capsTag(): string[] {
@@ -203,7 +209,7 @@ export function decodeActionMarker(text: string): CardActionPayload | undefined 
   }
 }
 
-const CARD_FENCE_RE = /(^|\n)[ \t]*(```|~~~)[ \t]*openui[ \t]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
+const CARD_FENCE_RE = /(^|\n)[ \t]*(```|~~~)[ \t]*openui(?:-forwarded)?[ \t]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
 
 /** Does this text hold a card? */
 export function hasCard(text: string): boolean {
@@ -212,6 +218,18 @@ export function hasCard(text: string): boolean {
   const hit = CARD_FENCE_RE.test(text);
   CARD_FENCE_RE.lastIndex = 0;
   return hit;
+}
+
+const LIVE_FENCE_OPEN_RE = /(^|\n)([ \t]*(?:```|~~~)[ \t]*)openui([ \t]*)(?=\n)/g;
+
+/**
+ * Relabel every live card fence in `text` as forwarded, so the copy that lands
+ * in another chat is drawn with its buttons and form off. Already-forwarded
+ * fences and all other text are left as they are.
+ */
+export function markCardsForwarded(text: string): string {
+  if(!text || !text.includes('openui')) return text;
+  return text.replace(LIVE_FENCE_OPEN_RE, (_m, lead: string, open: string, tail: string) => `${lead}${open}${OPENUI_FORWARDED_LANGUAGE}${tail}`);
 }
 
 /**

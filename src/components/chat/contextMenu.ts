@@ -17,7 +17,8 @@ import {toastNew} from '@components/toast';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import cancelSelection from '@helpers/dom/cancelSelection';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
 import {Message, Poll, Chat as MTChat, MessageMedia, AvailableReaction, MessageEntity, InputStickerSet, StickerSet, Document, Reaction, Photo, SponsoredMessage, ChannelParticipant, TextWithEntities, SponsoredPeer, TodoItem, TodoCompletion, MessageReplyHeader} from '@layer';
 import assumeType from '@helpers/assumeType';
@@ -26,7 +27,8 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
 import PeerTitle from '@components/peerTitle';
 import StackedAvatars from '@components/stackedAvatars';
-import {IS_APPLE, IS_MOBILE} from '@environment/userAgent';
+import {IS_APPLE, IS_APPLE_MOBILE, IS_MOBILE, IS_MOBILE_SAFARI} from '@environment/userAgent';
+import IS_STANDALONE from '@environment/standalone';
 import PopupReactedList from '@components/popups/reactedList';
 import {ChatReactionsMenu, REACTION_CONTAINER_SIZE} from '@components/chat/reactionsMenu';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -35,6 +37,9 @@ import {AppManagers} from '@lib/managers';
 import positionMenu, {MenuPositionPadding} from '@helpers/positionMenu';
 import contextMenuController from '@helpers/contextMenuController';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
+import {shouldLongPressOpenMessageMenu} from '@lib/phantomchat/touchPress';
+import {openTextSelectSheet, startBubbleTextSelection} from '@lib/phantomchat/textSelect';
+import {summaryText} from '@lib/phantomchat/openui/wire';
 import filterAsync from '@helpers/array/filterAsync';
 import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
@@ -236,44 +241,43 @@ export default class ChatContextMenu {
   public attachTo(element: HTMLElement) {
     this.attachListenerSetter.removeAll();
 
-    if(IS_TOUCH_SUPPORTED/*  && false */) {
-      attachClickEvent(element, (e) => {
-        if(this.chat.selection.isSelecting) {
+    // PhantomChat: on touch a TAP never opens the message menu (it broke card
+    // buttons/forms); a LONG-PRESS does, and long-press no longer enters
+    // multi-select (that is the menu's "Select" item). See touchPress.ts.
+    attachContextMenuListener({
+      element,
+      callback: IS_TOUCH_SUPPORTED ? (e) => {
+        if(this.chat.selection.isSelecting ||
+          this.chat.input.recording ||
+          !shouldLongPressOpenMessageMenu(e.target)) {
           return;
         }
 
-        this.chat.log('touchend', e);
+        this.chat.bubbles.replySwipeHandler?.reset();
 
-        const badSelectors = [
-          '.name',
-          '.peer-title',
-          '.reply',
-          '.document',
-          'audio-element',
-          // 'avatar-element',
-          'a',
-          '.bubble-beside-button',
-          'replies-element',
-          '[data-saved-from]:not(.bubble)',
-          'poll-element',
-          '.attachment',
-          '.reply-markup-button',
-          '.bubble-view-button',
-          '.webpage',
-          '.bubbles-group-avatar',
-          '.bubble-service-button'
-        ];
-        const good = !(e.target as HTMLElement).closest(badSelectors.join(', '));
-        if(good) {
-          cancelEvent(e);
-          // onContextMenu((e as TouchEvent).changedTouches[0]);
-          // onContextMenu((e as TouchEvent).changedTouches ? (e as TouchEvent).changedTouches[0] : e as MouseEvent);
-          this.onContextMenu(e);
+        // The finger lifting after a long-press must not ALSO "tap" what is
+        // under it (a card button would send its action). Swallow that release
+        // whether or not the menu has opened yet; no-select stops iOS Safari
+        // starting a native text selection (same fix as upstream selection.ts).
+        document.body.classList.add('no-select');
+        // touchcancel (the OS took the gesture) ends it too, so a stale
+        // listener can never eat the person's NEXT tap.
+        const onRelease = (e: Event) => {
+          if(e.type === 'touchend') cancelEvent(e);
+          element.removeEventListener('touchend', onRelease, true);
+          element.removeEventListener('touchcancel', onRelease, true);
+          document.body.classList.remove('no-select');
+        };
+        element.addEventListener('touchend', onRelease, true);
+        element.addEventListener('touchcancel', onRelease, true);
+
+        if(IS_MOBILE_SAFARI && IS_STANDALONE) {
+          element.addEventListener('mousedown', cancelEvent, {once: true, capture: true});
         }
-      }, {listenerSetter: this.attachListenerSetter});
-    } else attachContextMenuListener({
-      element,
-      callback: this.onContextMenu,
+
+        cancelSelection();
+        this.onContextMenu(e);
+      } : this.onContextMenu,
       listenerSetter: this.attachListenerSetter
     });
 
@@ -827,6 +831,17 @@ export default class ChatContextMenu {
         !!(this.message as Message.message).message &&
         !this.isTextSelected &&
         (!this.isAnchorTarget || (this.message as Message.message).message !== this.target.innerText)
+    }, {
+      // PhantomChat: on touch, long-press opens this menu, so text selection
+      // is reached from here (lib/phantomchat/textSelect.ts).
+      icon: 'select',
+      text: 'Message.Context.SelectText',
+      onClick: this.onSelectTextClick,
+      verify: () => IS_TOUCH_SUPPORTED &&
+        !this.noForwards &&
+        !!(this.message as Message.message).message &&
+        !this.isTextSelected &&
+        !this.chat.selection.isSelecting
     }, {
       icon: 'copy',
       text: 'Chat.CopySelectedText',
@@ -1739,6 +1754,13 @@ export default class ChatContextMenu {
 
   private onSelectClick = () => {
     this.chat.selection.toggleByElement(findUpClassName(this.target, 'grouped-item') || findUpClassName(this.target, 'bubble'));
+  };
+
+  private onSelectTextClick = () => {
+    const bubble = findUpClassName(this.target, 'bubble');
+    const text = summaryText((this.message as Message.message).message || '');
+    if(!IS_APPLE_MOBILE && bubble && startBubbleTextSelection(bubble)) return;
+    if(text) openTextSelectSheet(text);
   };
 
   private onClearSelectionClick = () => {

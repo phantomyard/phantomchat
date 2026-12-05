@@ -3509,6 +3509,7 @@ const lang = {
   'ManageLinks.Admin.Permanent.Desc': '**%1$@** can see this link and use it to invite new members to **%2$@**.',
   'ManageLinks.DeleteAll.Confirm': 'Are you sure you want to delete all revoked links?',
   'Message.Context.Select': 'Select',
+  'Message.Context.SelectText': 'Select text',
   'Message.Context.Pin': 'Pin',
   'Message.Context.Unpin': 'Unpin',
   'Message.Context.Goto': 'Show in chat',
