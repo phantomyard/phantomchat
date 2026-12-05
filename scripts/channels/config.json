@@ -444,8 +444,8 @@
     },
     "src/components/chat/contextMenu.ts": {
       "stable": "a31ed6dc682452ca5a02b0f2bbc2c23d18caaab1bf838d6ee9f1ba72758aeb65",
-      "preview": "0230a40d4caa1e08f48af626dbcf1c0214dd2eeefbd55205db1136c7da2c321a",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "b423bab1fb008082c4cc3f2f5f4e52db6718b4e5bb66fd7ff5ced4c1ef07de7d",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only."
     },
     "src/lib/phantomchat/session-column-reveal.ts": {
       "stable": "absent",
@@ -1319,8 +1319,8 @@
     },
     "src/lib/phantomchat/openui/wire.ts": {
       "stable": "absent",
-      "preview": "7d1e9639a1d1c438e410ab8029cfce66488bc842dfb8c925f08705008ec4b4fe",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "d3933093dea86f0cbdfa8b152c262e0007a2c7a6c0e7a564e4be026786a6f1e3",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only."
     },
     "src/lib/serviceWorker/phantomchat-push.ts": {
       "stable": "80b3bae2e566155c01848764bc31f7b920cfa08461eac229f8bdaa0ab5c49d01",
@@ -1334,8 +1334,8 @@
     },
     "src/lib/phantomchat/textSelect.ts": {
       "stable": "absent",
-      "preview": "6532a98fa92d7de3b6915a65f59921040de48ab0f27781e393c3de54bc2aacbb",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "7f7e51a2273f272494d1325962a230b285eb2761e4a64ec9d7374a606115aace",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only."
     },
     "src/lib/phantomchat/touchPress.ts": {
       "stable": "absent",
