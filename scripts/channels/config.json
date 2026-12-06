@@ -1094,8 +1094,8 @@
     },
     "src/lib/phantomchat/nostr-relay-pool.ts": {
       "stable": "cfde53316ea81b1e043becc806e98ea0842877f7276b0dde333ee7cd5d876f78",
-      "preview": "ab1c9695b6832f6671f8818344bf2eabe397ad5993aff7a489b59dcf7969743e",
-      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Fast restore (#522): history walks stream pages to the receive pump; each walk parks and releases only its own watermark claims after its evidence; live deliveries keep the pre-streaming watermark rule; requestOlderHistory pulls the next pages on scroll. Same localStorage watermark/gap keys and values; no wire change. Private relay activation (#517): prepend the deployed production endpoint, preserve every public fallback and its order, and align bundled defaults. Configuration only; no storage, schema or wire-format changes. V2 endpoints remain test-only. Independent exact-head compatibility review and explicit production promotion required."
+      "preview": "c45e66e3c2147077883a76976cb756e98d6dea1036f0a8d94abeeec53f01523c",
+      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Fast restore (#522): history walks stream pages to the receive pump; each walk parks and releases only its own watermark claims after its evidence; live deliveries keep the pre-streaming watermark rule; requestOlderHistory pulls the next pages on scroll. Same localStorage watermark/gap keys and values; no wire change. Private relay activation (#517): prepend the deployed production endpoint, preserve every public fallback and its order, and align bundled defaults. Configuration only; no storage, schema or wire-format changes. V2 endpoints remain test-only. Independent exact-head compatibility review and explicit production promotion required. Relay list trim: DEFAULT_RELAYS fallback mirrors the trimmed public list (private relay plus four durable publics). Configuration only; no storage, schema or wire-format changes."
     },
     "src/lib/phantomchat/offline-queue.ts": {
       "stable": "3eb8dc75da6a3373db23280a4d7eb8880a468bcd9024d876644af1ac62dd8141",
@@ -1344,8 +1344,8 @@
     },
     "public/relays.json": {
       "stable": "b5a5094c06fccb1ab0e53e02076b13b73d8d9a483217389ed8f265677e25b329",
-      "preview": "04005126fff10727ecbf70a098732bd3b3a2a2f9158f2ceca7e3c5d5274fd145",
-      "reason": "Private relay activation (#517): prepend the deployed production endpoint, preserve every public fallback and its order, and align bundled defaults. Configuration only; no storage, schema or wire-format changes. V2 endpoints remain test-only. Independent exact-head compatibility review and explicit production promotion required."
+      "preview": "cbf7737166a888520c7e9bdd539f0b32947b51de53285dc4473d1f8975cdc3f2",
+      "reason": "Relay list trim: one private relay plus four durable public fallbacks. Drop nos.lol (TCP 443 dead), nostr.sathoarder.com and nostr.data.haus (1.0-1.7s writes) and relay.snort.social (in-memory backend, loses every gift wrap on restart); add relay.nostr.net. Configuration only; no storage, schema or wire-format changes. Independent exact-head compatibility review and explicit production promotion required."
     },
     "public/blossom.json": {
       "stable": "8f7c7b338cf374474441f01ca2ca698b3093e6c4d29e746480d22a60df2de9c6",
