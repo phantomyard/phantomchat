@@ -1344,8 +1344,8 @@
     },
     "public/relays.json": {
       "stable": "b5a5094c06fccb1ab0e53e02076b13b73d8d9a483217389ed8f265677e25b329",
-      "preview": "04005126fff10727ecbf70a098732bd3b3a2a2f9158f2ceca7e3c5d5274fd145",
-      "reason": "Private relay activation (#517): prepend the deployed production endpoint, preserve every public fallback and its order, and align bundled defaults. Configuration only; no storage, schema or wire-format changes. V2 endpoints remain test-only. Independent exact-head compatibility review and explicit production promotion required."
+      "preview": "cbf7737166a888520c7e9bdd539f0b32947b51de53285dc4473d1f8975cdc3f2",
+      "reason": "Relay list trim: one private relay plus four durable public fallbacks. Drop nos.lol (TCP 443 dead), nostr.sathoarder.com and nostr.data.haus (1.0-1.7s writes) and relay.snort.social (in-memory backend, loses every gift wrap on restart); add relay.nostr.net. Configuration only; no storage, schema or wire-format changes. Independent exact-head compatibility review and explicit production promotion required."
     },
     "public/blossom.json": {
       "stable": "8f7c7b338cf374474441f01ca2ca698b3093e6c4d29e746480d22a60df2de9c6",
