@@ -19,6 +19,7 @@ concurrency:
 permissions:
   contents: write        # create release + tag + upload assets
   pull-requests: read    # commits->pulls lookup for the release audit trail
+  actions: read          # wait-for-pwa-publish: smokes must not race a live PWA deploy
 
 jobs:
   # Quick and first, so every platform can start together.
@@ -149,6 +150,11 @@ jobs:
           ARCH: x64
 
       - run: pnpm exec playwright install-deps chromium
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: xvfb-run -a node scripts/channels/electron-shell-smoke.mjs
       - run: xvfb-run -a node scripts/channels/electron-smoke.mjs
 
@@ -259,6 +265,11 @@ jobs:
           PHANTOMBOT_HOST_COMMIT: ${{ needs.version.outputs.engine-commit }}
           ARCH: ${{ matrix.arch }}
 
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
 
@@ -528,6 +539,11 @@ jobs:
 
       # Unsigned here on purpose: Authenticode signing happens once, in the
       # publish job, against the installers that are actually published.
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
 

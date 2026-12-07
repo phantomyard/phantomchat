@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {explainStuckUi} from './smoke-diagnostics.mjs';
 
 export async function createDisposableIdentity(page) {
   await page.getByRole('button', {name: 'Create New Identity', exact: true}).click();
@@ -75,8 +76,13 @@ export const releaseChannelRow = (page, name) => releaseChannelRadio(page, name)
   .locator('xpath=ancestor::label[contains(concat(" ", normalize-space(@class), " "), " row ")][1]');
 
 export async function openChannelSettings(page) {
-  await page.locator('.sidebar-tools-button:visible').first().click();
-  await page.locator('.btn-menu-item:visible').filter({hasText: 'Settings'}).first().click();
-  await page.locator('.row:visible').filter({has: page.locator('.row-title').filter({hasText: /^Updates$/})}).click();
-  await releaseChannelRow(page, 'Stable').waitFor();
+  try {
+    await page.locator('.sidebar-tools-button:visible').first().click();
+    await page.locator('.btn-menu-item:visible').filter({hasText: 'Settings'}).first().click();
+    await page.locator('.row:visible').filter({has: page.locator('.row-title').filter({hasText: /^Updates$/})}).click();
+    await releaseChannelRow(page, 'Stable').waitFor();
+  } catch(err) {
+    await explainStuckUi(page, 'open-channel-settings');
+    throw err;
+  }
 }

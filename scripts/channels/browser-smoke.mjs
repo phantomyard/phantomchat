@@ -1,3 +1,4 @@
+import {captureConsole} from './smoke-diagnostics.mjs';
 import {chromium} from 'playwright';
 import express from 'express';
 import {mkdirSync} from 'node:fs';
@@ -20,6 +21,7 @@ try {
     // Keep the smoke test entirely local; it must never touch live relays.
     await context.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
     const page = await context.newPage();
+    captureConsole(page);
     const evaluate = page.evaluate.bind(page);
     page.evaluate = (...args) => Promise.race([evaluate(...args), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Page evaluation stalled for 45 seconds')), 45000); timer.unref(); })]);
     const errors = [];
