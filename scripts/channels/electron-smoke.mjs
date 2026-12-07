@@ -1,6 +1,7 @@
 import {_electron} from 'playwright';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {removeScratch, stopElectron} from './smoke-cleanup.mjs';
+import {captureConsole} from './smoke-diagnostics.mjs';
 import {resolve, join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createDisposableIdentity, identityFingerprint, writeOfflineMessage, assertOfflineMessage, openChannelSettings, releaseChannelGroup, releaseChannelRadio, releaseChannelRow} from './runtime-identity.mjs';
@@ -14,10 +15,21 @@ app.setPath('sessionData', ${JSON.stringify(join(dir, 'profile'))});
 app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({cancel: /^wss?:/.test(details.url)})));
 require(${JSON.stringify(resolve('electron/dist/main.cjs'))});
 `);
+// A channel switch is a full navigation: the new page boots behind the splash
+// exactly like the first launch, so it gets the first launch's budget. The
+// channel APIs above are injected by the preload long before the UI mounts;
+// clicking Settings on their signal raced the boot (macOS arm64, 12-07:
+// '.sidebar-tools-button:visible' never appeared within the 30s click timeout).
+const waitForBoot = async(page, label) => {
+  const started = Date.now();
+  await page.locator('#phantomchat-boot-splash').waitFor({state: 'hidden', timeout: 120000});
+  console.log(`${label}: booted in ${Date.now() - started}ms after the channel switch`);
+};
 let desktop;
 try {
   desktop = await _electron.launch({args: ['--no-sandbox', entry], timeout: 60000});
   const page = await desktop.firstWindow({timeout: 120000}); // not covered by the launch timeout; see electron-shell-smoke.mjs
+  captureConsole(page);
   await page.waitForURL(url => url.pathname === '/index.html', {timeout: 60000});
   await page.locator('#phantomchat-boot-splash').waitFor({state: 'hidden', timeout: 120000});
   const identity = await createDisposableIdentity(page);
@@ -52,6 +64,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('account'), '1');
   await page.waitForFunction(async() => !!window.phantomchatChannels && !!window.phantomchatDesktop &&
     (await window.phantomchatDesktop.getUpdateState()).channel === window.phantomchatChannels.current);
+  await waitForBoot(page, new URL(page.url()).pathname);
   await identityFingerprint(page, identity);
   await assertOfflineMessage(page, 'channel-fixture-stable', 101);
   await writeOfflineMessage(page, 'channel-fixture-preview', 102);
@@ -64,6 +77,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('account'), '1');
   await page.waitForFunction(async() => !!window.phantomchatChannels && !!window.phantomchatDesktop &&
     (await window.phantomchatDesktop.getUpdateState()).channel === window.phantomchatChannels.current);
+  await waitForBoot(page, new URL(page.url()).pathname);
   await identityFingerprint(page, identity);
   await assertOfflineMessage(page, 'channel-fixture-stable', 101);
   await assertOfflineMessage(page, 'channel-fixture-preview', 102);

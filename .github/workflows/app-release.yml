@@ -19,6 +19,7 @@ concurrency:
 permissions:
   contents: write        # create release + tag + upload assets
   pull-requests: read    # commits->pulls lookup for the release audit trail
+  actions: read          # wait-for-pwa-publish: smokes must not race a live PWA deploy
 
 jobs:
   # Quick and first, so every platform can start together.
@@ -149,6 +150,11 @@ jobs:
           ARCH: x64
 
       - run: pnpm exec playwright install-deps chromium
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: xvfb-run -a node scripts/channels/electron-shell-smoke.mjs
       - run: xvfb-run -a node scripts/channels/electron-smoke.mjs
 
@@ -164,6 +170,16 @@ jobs:
       - run: xvfb-run -a node scripts/channels/electron-upgrade-smoke.mjs
         env:
           PHANTOMCHAT_OLD_APP_DIR: .channel-build/old/app
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-linux
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Install rpmbuild for the rpm target
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
@@ -259,8 +275,23 @@ jobs:
           PHANTOMBOT_HOST_COMMIT: ${{ needs.version.outputs.engine-commit }}
           ARCH: ${{ matrix.arch }}
 
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-macos-${{ matrix.arch }}
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Fail before a 10-minute package run rather than after it, and fail
       # loudly: a missing certificate must never degrade into an unsigned
@@ -528,8 +559,23 @@ jobs:
 
       # Unsigned here on purpose: Authenticode signing happens once, in the
       # publish job, against the installers that are actually published.
+      # The smokes load the LIVE PWA; never run them while it is being replaced.
+      - name: Wait for any PWA publication to finish
+        run: node scripts/channels/wait-for-pwa-publish.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-windows-${{ matrix.arch }}
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Package Windows installer (signed later, in publish)
         shell: pwsh
