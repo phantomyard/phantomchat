@@ -170,6 +170,16 @@ jobs:
       - run: xvfb-run -a node scripts/channels/electron-upgrade-smoke.mjs
         env:
           PHANTOMCHAT_OLD_APP_DIR: .channel-build/old/app
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-linux
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Install rpmbuild for the rpm target
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
@@ -272,6 +282,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-macos-${{ matrix.arch }}
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Fail before a 10-minute package run rather than after it, and fail
       # loudly: a missing certificate must never degrade into an unsigned
@@ -546,6 +566,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - run: node scripts/channels/electron-shell-smoke.mjs
       - run: node scripts/channels/electron-smoke.mjs
+      # Failure screenshots/UI dumps from smoke-diagnostics.mjs die with the
+      # runner unless uploaded here.
+      - name: Upload smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-diagnostics-windows-${{ matrix.arch }}
+          path: .channel-build/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Package Windows installer (signed later, in publish)
         shell: pwsh
