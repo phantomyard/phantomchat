@@ -6,6 +6,7 @@
 import {_electron} from 'playwright';
 import {existsSync, mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {removeScratch, stopElectron} from './smoke-cleanup.mjs';
+import {captureOutput, firstWindowOrExplain} from './smoke-diagnostics.mjs';
 import {resolve, join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createDisposableIdentity, identityFingerprint, writeOfflineMessage, assertOfflineMessage} from './runtime-identity.mjs';
@@ -27,12 +28,30 @@ function writeEntry(name, main, blocked, userData = profile) {
 app.setPath('userData', ${JSON.stringify(userData)});
 app.setPath('sessionData', ${JSON.stringify(userData)});
 app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({cancel: ${blocked}.test(details.url)})));
+// Navigation trace: printed only when a launch never shows its window.
+const t0 = Date.now();
+const trace = (...a) => console.log('[trace +' + (Date.now() - t0) + 'ms]', ...a);
+app.on('web-contents-created', (_e, wc) => {
+  trace('web-contents', wc.id, wc.getType());
+  wc.on('did-start-navigation', (d) => d.isMainFrame && trace('start', wc.id, d.url));
+  wc.on('did-navigate', (_ev, url, code) => trace('navigated', wc.id, url, code));
+  wc.on('did-fail-load', (_ev, code, desc, url, main) => main && trace('fail', wc.id, code, desc, url));
+  wc.on('did-finish-load', () => trace('finish', wc.id, wc.getURL()));
+  wc.on('render-process-gone', (_ev, d) => trace('renderer gone', wc.id, d.reason));
+  wc.on('unresponsive', () => trace('unresponsive', wc.id));
+});
 require(${JSON.stringify(main)});
 `);
   return entry;
 }
 
 const launch = (entry) => _electron.launch({args: ['--no-sandbox', entry], timeout: 60000});
+// Every launch keeps its own output so a missing window can be explained.
+let output = [];
+const openWindow = (app, label, userData = profile) => {
+  output = captureOutput(app);
+  return firstWindowOrExplain(app, {timeout: FIRST_WINDOW_TIMEOUT_MS, label, profile: userData, output});
+};
 // Waiting for the first BrowserWindow is not covered by the launch timeout and
 // otherwise keeps a 30s default a cold arm64 runner can exceed: see
 // electron-shell-smoke.mjs.
@@ -105,7 +124,7 @@ let desktop;
 try {
   // The old release.
   desktop = await launch(writeEntry('old.cjs', oldMain, OLD_BLOCK));
-  let page = await desktop.firstWindow({timeout: FIRST_WINDOW_TIMEOUT_MS});
+  let page = await openWindow(desktop, 'old release creates the profile');
   await page.locator(bootSplash).waitFor({state: 'hidden', timeout: 45000});
   const identity = await createDisposableIdentity(page);
   await writeOfflineMessage(page, 'upgrade-fixture', 201);
@@ -120,7 +139,7 @@ try {
   // The new shell on that profile.
   const newEntry = writeEntry('new.cjs', newMain, NEW_BLOCK);
   desktop = await launch(newEntry);
-  page = await desktop.firstWindow({timeout: FIRST_WINDOW_TIMEOUT_MS});
+  page = await openWindow(desktop, 'new shell upgrades the profile');
   assert.equal(new URL(page.url()).pathname, '/__shell/splash.html', 'an upgraded install must start on the bootstrap');
   await page.waitForURL((url) => url.pathname === '/index.html', {timeout: 60000});
   await assertSignedIn(page);
@@ -139,7 +158,7 @@ try {
 
   // The bootstrap runs once: the next launch goes straight to the app.
   desktop = await launch(newEntry);
-  page = await desktop.firstWindow({timeout: FIRST_WINDOW_TIMEOUT_MS});
+  page = await openWindow(desktop, 'new shell relaunches the upgraded profile');
   assert.equal(new URL(page.url()).pathname, '/index.html');
   await assertSignedIn(page);
   await identityFingerprint(page, identity);
@@ -148,13 +167,13 @@ try {
   // Someone on Preview before the upgrade is still on it after.
   const previewProfile = join(dir, 'preview-profile');
   desktop = await launch(writeEntry('old-preview.cjs', oldMain, OLD_BLOCK, previewProfile));
-  page = await desktop.firstWindow({timeout: FIRST_WINDOW_TIMEOUT_MS});
+  page = await openWindow(desktop, 'old release creates a Preview profile', previewProfile);
   await page.locator(bootSplash).waitFor({state: 'hidden', timeout: 45000});
   const previewIdentity = await createDisposableIdentity(page);
   await page.evaluate((key) => localStorage.setItem(key, 'preview'), CHANNEL_KEY);
   await stopElectron(desktop);
   desktop = await launch(writeEntry('new-preview.cjs', newMain, NEW_BLOCK, previewProfile));
-  page = await desktop.firstWindow({timeout: FIRST_WINDOW_TIMEOUT_MS});
+  page = await openWindow(desktop, 'new shell upgrades the Preview profile', previewProfile);
   await page.waitForURL((url) => url.pathname === '/preview/index.html', {timeout: 60000});
   await assertSignedIn(page);
   await identityFingerprint(page, previewIdentity);

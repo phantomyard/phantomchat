@@ -130,6 +130,9 @@ jobs:
           cache: pnpm
       - run: cp src/langPackLocalVersion.example.ts src/langPackLocalVersion.ts
       - run: pnpm install --frozen-lockfile
+      # Electron 42+ no longer downloads its binary on install, and a lazy
+      # download on first launch would run inside a smoke-test timeout.
+      - run: pnpm exec install-electron
 
       # Bun compiles the phantombot engine host (electron/phantombot). Same pinned
       # action commit phantombot's own release uses, same 1.x series: the series
@@ -238,6 +241,9 @@ jobs:
           cache: pnpm
       - run: cp src/langPackLocalVersion.example.ts src/langPackLocalVersion.ts
       - run: pnpm install --frozen-lockfile
+      # Electron 42+ no longer downloads its binary on install, and a lazy
+      # download on first launch would run inside a smoke-test timeout.
+      - run: pnpm exec install-electron
 
       # Bun compiles the phantombot engine host (electron/phantombot). Same pinned
       # action commit phantombot's own release uses, same 1.x series: the series
@@ -502,6 +508,9 @@ jobs:
           cache: pnpm
       - run: Copy-Item src/langPackLocalVersion.example.ts src/langPackLocalVersion.ts
       - run: pnpm install --frozen-lockfile
+      # Electron 42+ no longer downloads its binary on install, and a lazy
+      # download on first launch would run inside a smoke-test timeout.
+      - run: pnpm exec install-electron
 
       # Bun compiles the phantombot engine host (electron/phantombot). Same pinned
       # action commit phantombot's own release uses, same 1.x series: the series
