@@ -1,0 +1,17 @@
+diff --git a/lib/server/chromium/crPage.js b/lib/server/chromium/crPage.js
+index 36a74b62e5f9ebce6e33233b7e4d0f41743651d0..d0a2da45e20742cf7ddcbb94e6b54725a0982a8a 100644
+--- a/lib/server/chromium/crPage.js
++++ b/lib/server/chromium/crPage.js
+@@ -563,7 +563,11 @@ class FrameSession {
+       this._onExecutionContextDestroyed(contextId);
+   }
+   _onAttachedToTarget(event) {
+-    if (this._bufferedAttachedToTargetEvents) {
++    // phantomchat patch: only iframes and workers need the frame tree, so only
++    // they wait for it. Any other child (a service worker) must be resumed now:
++    // a worker-controlled navigation waits on that worker, and Page.getFrameTree
++    // is not answered until the navigation commits, so buffering it deadlocks.
++    if (this._bufferedAttachedToTargetEvents && (event.targetInfo.type === "iframe" || event.targetInfo.type === "worker")) {
+       this._bufferedAttachedToTargetEvents.push(event);
+       return;
+     }
