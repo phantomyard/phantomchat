@@ -415,16 +415,62 @@ describe('NIP-42 authenticated reads', () => {
     }
   });
 
-  test('a pending re-arm never fires after unsubscribe or disconnect', async() => {
+  test.each([
+    ['unsubscribeMessages', (r: NostrRelay) => r.unsubscribeMessages()],
+    ['disconnect', (r: NostrRelay) => r.disconnect()],
+    ['clearIdentity', (r: NostrRelay) => r.clearIdentity()]
+  ])('a pending re-arm never fires after %s alone', async(_label, teardown) => {
     const {relay, ws} = await makeConnectedRelay();
     vi.useFakeTimers();
     try {
       relay.subscribeMessages();
       ws.simulateMessage(['CLOSED', sentFrames(ws, 'REQ')[0][1], 'error: busy']);
-      relay.unsubscribeMessages();
-      relay.clearIdentity();
+      teardown(relay);
       await vi.advanceTimersByTimeAsync(LIVE_REARM_MAX_MS);
       expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+      expect(relay.pendingSubscribe).toBe(false);
+    } finally {
+      relay.disconnect();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a reconnect after unsubscribe during backoff does not re-subscribe', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    vi.useFakeTimers();
+    try {
+      relay.subscribeMessages();
+      const live = sentFrames(ws, 'REQ')[0];
+      const liveReqs = (socket: MockWebSocket) =>
+        sentFrames(socket, 'REQ').filter((f) => JSON.stringify(f[2]) === JSON.stringify(live[2]));
+      ws.simulateMessage(['CLOSED', live[1], 'error: busy']);
+      relay.unsubscribeMessages();
+      ws.close();
+      await vi.advanceTimersByTimeAsync(LIVE_REARM_MAX_MS);
+      expect(lastMockWs).not.toBe(ws); // the reconnect really happened
+      expect(liveReqs(lastMockWs)).toHaveLength(0);
+      expect(liveReqs(ws)).toHaveLength(1);
+    } finally {
+      relay.disconnect();
+      vi.useRealTimers();
+    }
+  });
+
+  test('a rejected AUTH that arrives BEFORE the auth-required CLOSED still re-arms', async() => {
+    const {relay, ws} = await makeConnectedRelay();
+    vi.useFakeTimers();
+    try {
+      relay.subscribeMessages();
+      answerAuth(ws, false);
+      ws.simulateMessage(['CLOSED', sentFrames(ws, 'REQ')[0][1], 'auth-required: authenticate']);
+      expect(sentFrames(ws, 'REQ')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(LIVE_REARM_BASE_MS);
+      expect(sentFrames(ws, 'REQ')).toHaveLength(2);
+      // The fresh REQ draws the challenge again; an accepted AUTH recovers it.
+      ws.simulateMessage(['CLOSED', sentFrames(ws, 'REQ')[1][1], 'auth-required: authenticate']);
+      answerAuth(ws);
+      expect(sentFrames(ws, 'AUTH')).toHaveLength(2);
+      expect(sentFrames(ws, 'REQ')).toHaveLength(3);
     } finally {
       relay.disconnect();
       vi.useRealTimers();

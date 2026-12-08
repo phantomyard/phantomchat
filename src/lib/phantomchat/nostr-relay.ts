@@ -249,6 +249,10 @@ export class NostrRelay {
   private readAuthEventId: string | null = null;
   private readAuthAccepted = false;
   private readAuthChallenge: string | null = null;
+  // The relay refused our last AUTH with OK false and no fresh AUTH has been
+  // sent since. An auth-required CLOSED for the live REQ that lands AFTER that
+  // refusal can never be retried by an accepted AUTH, so it re-arms instead.
+  private readAuthRejected = false;
   // Re-arm timer for a live REQ the relay CLOSED (or left unauthenticated)
   // while the socket stayed open. Without it the subscription stayed dead
   // until the socket happened to drop — typing dots and live DMs silently
@@ -583,6 +587,7 @@ export class NostrRelay {
         this.readAuthAccepted = false;
         this.readAuthEventId = null;
         this.readAuthChallenge = null;
+        this.readAuthRejected = false;
         // Fresh socket — treat as just-heard-from so the first health check
         // doesn't probe a socket we know is alive.
         this.lastInboundAt = Date.now();
@@ -680,6 +685,7 @@ export class NostrRelay {
     this.readAuthEventId = null;
     this.readAuthAccepted = false;
     this.readAuthChallenge = null;
+    this.readAuthRejected = false;
   }
 
   private clearLiveRearm(): void {
@@ -700,6 +706,9 @@ export class NostrRelay {
     if(!this.liveReqArmed) return;
     this.requests.delete(this.subscriptionId);
     this.liveReqArmed = false;
+    // A refused AUTH is consumed by this drop: the fresh REQ waits for a fresh
+    // challenge rather than being dropped again by the stale refusal.
+    this.readAuthRejected = false;
     this.pendingSubscribe = true;
     this.subscriptionReady?.resolve(false);
     const delay = Math.min(LIVE_REARM_BASE_MS * 2 ** this.liveRearmAttempts, LIVE_REARM_MAX_MS);
@@ -757,6 +766,10 @@ export class NostrRelay {
    * Disconnect from the relay
    */
   disconnect(): void {
+    // A re-arm-owned intent dies with the socket, exactly like an armed live
+    // REQ does below (liveReqArmed = false): an explicit disconnect must not
+    // leave a dropped subscription to come back on a later connect.
+    if(this.liveRearmTimer) this.pendingSubscribe = false;
     this.resetReadAuth();
     this.log('[NostrRelay] disconnecting');
 
@@ -1157,13 +1170,19 @@ export class NostrRelay {
    * Unsubscribe from messages
    */
   unsubscribeMessages(): void {
+    // Cancel a scheduled re-arm and the subscribe intent FIRST: after
+    // dropLiveSubscription() liveReqArmed is already false, so the early return
+    // below would otherwise leave the timer to re-subscribe a caller that has
+    // unsubscribed (#535 review).
+    this.clearLiveRearm();
+    this.pendingSubscribe = false;
+
     if(!this.liveReqArmed) {
       return;
     }
 
     this.log('[NostrRelay] unsubscribing from messages');
 
-    this.clearLiveRearm();
     this.closeRequest(this.subscriptionId);
     this.liveReqArmed = false;
   }
@@ -1343,6 +1362,7 @@ export class NostrRelay {
       }, this.privateKey);
       this.readAuthEventId = authEvent.id;
       this.readAuthAccepted = false;
+      this.readAuthRejected = false;
       if(this.safeSend(JSON.stringify(['AUTH', authEvent]))) {
         this.readAuthChallenge = challenge;
         this.authState = 'authed';
@@ -1760,6 +1780,11 @@ export class NostrRelay {
             // CLOSED may arrive before AUTH, before its OK, or after its OK.
             // Retry only after the relay accepted our signed authentication.
             this.retryAuthRejectedRequests();
+            // ...unless the relay already REFUSED our AUTH: no accepted OK is
+            // coming, so re-arm the live REQ (a fresh REQ draws a fresh challenge).
+            if(this.readAuthRejected && subId === this.subscriptionId) {
+              this.dropLiveSubscription('auth-required after AUTH was rejected');
+            }
           } else if(request && subId === this.subscriptionId) {
             this.dropLiveSubscription(typeof reason === 'string' ? reason : '(no reason)');
           } else {
@@ -1797,6 +1822,7 @@ export class NostrRelay {
             // forever on an OK that will never come.
             this.readAuthChallenge = null;
             this.readAuthEventId = null;
+            this.readAuthRejected = true;
             if(this.requests.get(this.subscriptionId)?.rejected) {
               this.dropLiveSubscription('AUTH rejected: ' + (reason || '(no reason)'));
             }
