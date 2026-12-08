@@ -93,6 +93,14 @@ export const NOSTR_KIND_AUTH = 22242;
  */
 export const SUBSCRIBE_REPLAY_LIMIT = 100;
 
+/**
+ * Backoff for re-arming a live REQ the relay ended on an open socket (see
+ * NostrRelay.dropLiveSubscription). A relay that keeps refusing costs one REQ
+ * per LIVE_REARM_MAX_MS at worst.
+ */
+export const LIVE_REARM_BASE_MS = 5_000;
+export const LIVE_REARM_MAX_MS = 300_000;
+
 // Max pages a single backfill walk will pull (see getMessagesPaged). Bounds the
 // work one poll tick can do — SUBSCRIBE_REPLAY_LIMIT * this many wraps — while
 // still being deep enough that a realistic offline gap closes in one pass. When
@@ -241,6 +249,13 @@ export class NostrRelay {
   private readAuthEventId: string | null = null;
   private readAuthAccepted = false;
   private readAuthChallenge: string | null = null;
+  // Re-arm timer for a live REQ the relay CLOSED (or left unauthenticated)
+  // while the socket stayed open. Without it the subscription stayed dead
+  // until the socket happened to drop — typing dots and live DMs silently
+  // stopped on that relay. Backoff doubles from LIVE_REARM_BASE_MS up to
+  // LIVE_REARM_MAX_MS; EOSE on the live REQ resets it.
+  private liveRearmTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveRearmAttempts = 0;
   // Intent flag: true once a live REQ has been written to the socket and not
   // torn down. It tracks *intent*, NOT wire state — the pool's catch-up poll
   // and reconnect re-arm can briefly diverge from it. Named accordingly so it
@@ -660,10 +675,46 @@ export class NostrRelay {
   }
 
   private resetReadAuth(): void {
+    this.clearLiveRearm();
     this.requests.clear();
     this.readAuthEventId = null;
     this.readAuthAccepted = false;
     this.readAuthChallenge = null;
+  }
+
+  private clearLiveRearm(): void {
+    if(this.liveRearmTimer) {
+      clearTimeout(this.liveRearmTimer);
+      this.liveRearmTimer = null;
+    }
+  }
+
+  /**
+   * The relay ended the live REQ on an open socket (a non-retryable CLOSED, a
+   * second auth-required, or a rejected AUTH). Mark it unarmed so
+   * subscribeMessages() no longer short-circuits, keep the intent in
+   * pendingSubscribe (so a reconnect also re-arms it), and schedule a fresh REQ
+   * with backoff. Each fresh REQ gets its own single auth retry.
+   */
+  private dropLiveSubscription(reason: string): void {
+    if(!this.liveReqArmed) return;
+    this.requests.delete(this.subscriptionId);
+    this.liveReqArmed = false;
+    this.pendingSubscribe = true;
+    this.subscriptionReady?.resolve(false);
+    const delay = Math.min(LIVE_REARM_BASE_MS * 2 ** this.liveRearmAttempts, LIVE_REARM_MAX_MS);
+    this.liveRearmAttempts++;
+    this.log.warn('[NostrRelay] live subscription ended by relay:', this.relayUrl,
+      'reason:', reason, '— re-subscribing in', delay, 'ms');
+    this.clearLiveRearm();
+    this.liveRearmTimer = setTimeout(() => {
+      this.liveRearmTimer = null;
+      if(this.connectionState !== 'connected' || this.liveReqArmed || !this.pendingSubscribe) return;
+      this.pendingSubscribe = false;
+      this.subscribeMessages();
+      // REQ not sent (socket not open): keep the intent for the next onopen.
+      if(!this.liveReqArmed) this.pendingSubscribe = true;
+    }, delay);
   }
 
   private retryAuthRejectedRequests(): void {
@@ -1112,6 +1163,7 @@ export class NostrRelay {
 
     this.log('[NostrRelay] unsubscribing from messages');
 
+    this.clearLiveRearm();
     this.closeRequest(this.subscriptionId);
     this.liveReqArmed = false;
   }
@@ -1693,6 +1745,7 @@ export class NostrRelay {
             rawResolver.resolve(rawResolver.events);
           } else if(subId === this.subscriptionId) {
             this.log.debug('[NostrRelay] message subscription live (EOSE)');
+            this.liveRearmAttempts = 0;
             this.subscriptionReady?.resolve(true);
           } else {
             this.log.debug('[NostrRelay] EOSE received for subscription:', subId);
@@ -1707,9 +1760,10 @@ export class NostrRelay {
             // CLOSED may arrive before AUTH, before its OK, or after its OK.
             // Retry only after the relay accepted our signed authentication.
             this.retryAuthRejectedRequests();
+          } else if(request && subId === this.subscriptionId) {
+            this.dropLiveSubscription(typeof reason === 'string' ? reason : '(no reason)');
           } else {
             this.requests.delete(subId);
-            if(subId === this.subscriptionId) this.subscriptionReady?.resolve(false);
           }
           break;
         }
@@ -1736,6 +1790,16 @@ export class NostrRelay {
           if(okEventId === this.readAuthEventId && accepted === true) {
             this.readAuthAccepted = true;
             this.retryAuthRejectedRequests();
+          } else if(okEventId && okEventId === this.readAuthEventId && accepted === false && !this.readAuthAccepted) {
+            // The relay refused our AUTH (e.g. clock skew on created_at). Forget
+            // the challenge so the next one is signed afresh, and re-arm a live
+            // REQ that is parked waiting on this handshake — otherwise it waits
+            // forever on an OK that will never come.
+            this.readAuthChallenge = null;
+            this.readAuthEventId = null;
+            if(this.requests.get(this.subscriptionId)?.rejected) {
+              this.dropLiveSubscription('AUTH rejected: ' + (reason || '(no reason)'));
+            }
           }
           if(accepted === false) {
             this.log.warn('[NostrRelay] relay REJECTED event', okEventId?.slice(0, 8) + '...', 'reason:', reason || '(no reason)');
