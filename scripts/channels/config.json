@@ -1274,8 +1274,8 @@
     },
     "src/lib/phantomchat/nostr-relay.ts": {
       "stable": "1622e34428b35f58432d9e458a0bfc26db94b5ebe427270deb94673c255585c0",
-      "preview": "2ff33d37aac7b4a16b07c28a6ea10c506bdf50a621f634c90af80f4c3e4723ad",
-      "reason": "Fast restore (#522): getMessagesPaged takes an optional onPage callback, called with each page as it lands (throws are caught). Same REQ filters and event handling; no stored-format or wire change. NIP-42 read recovery: retain active REQ filters and retry an auth-required CLOSED once only after the relay accepts the matching signed AUTH. Pending requests are discarded on identity changes/disconnect and removed on completion/timeouts. No storage, wire format or schema changes; independent exact-head review required. Repeated challenges are answered once per socket; duplicate negative ACKs do not undo a successful authentication."
+      "preview": "7a84562f2060422a747e5e83356cfd01d356c5a25200576e653b6984c8a56e10",
+      "reason": "Fast restore (#522): getMessagesPaged takes an optional onPage callback, called with each page as it lands (throws are caught). Same REQ filters and event handling; no stored-format or wire change. NIP-42 read recovery: retain active REQ filters and retry an auth-required CLOSED once only after the relay accepts the matching signed AUTH. Pending requests are discarded on identity changes/disconnect and removed on completion/timeouts. No storage, wire format or schema changes; independent exact-head review required. Repeated challenges are answered once per socket; duplicate negative ACKs do not undo a successful authentication. Live REQ re-arm (#535): a live REQ the relay ends on an open socket (non-auth CLOSED, second auth-required, or refused AUTH in either frame order) is re-sent with in-memory backoff (5 s doubling to 5 min, reset on EOSE); unsubscribe/disconnect/identity clear cancel it. In-memory timers and flags only; same REQ filters; no storage, schema or wire-format changes."
     },
     "pnpm-lock.yaml": {
       "stable": "4290c4157a7005097e5cb7b7cd552710c824f7b2e81e8ffebadd15a5b59471e4",
