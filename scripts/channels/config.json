@@ -1351,6 +1351,11 @@
       "stable": "8f7c7b338cf374474441f01ca2ca698b3093e6c4d29e746480d22a60df2de9c6",
       "preview": "cd5828506e536cdb0e733c542f51b873ce1663460e1e6464cf14c4f836c9a56a",
       "reason": "Private relay activation (#517): prepend the deployed production endpoint, preserve every public fallback and its order, and align bundled defaults. Configuration only; no storage, schema or wire-format changes. V2 endpoints remain test-only. Independent exact-head compatibility review and explicit production promotion required."
+    },
+    "src/helpers/dialogsPlaceholder.ts": {
+      "stable": "4ff4f643f7778fd759d119ad16778ee4bebedd63e48c59cf7fdc36e0ec41614e",
+      "preview": "08b48d8999ae7be9b08821f06d5add8beccf856d8924612a5e3a0d2dabb38191",
+      "reason": "Theme-switch freeze fix (#536): DialogsPlaceholder theme/resize handlers redraw via runAnimation() instead of stop/start re-registering rootScope listeners mid-dispatch (infinite loop). Rendering only; no storage, schema or wire-format changes. Independent exact-head compatibility review and explicit production promotion required."
     }
   }
 }

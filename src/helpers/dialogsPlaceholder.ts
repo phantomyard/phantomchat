@@ -225,6 +225,20 @@ export default class DialogsPlaceholder {
   }
 
   private startAnimation() {
+    this.runAnimation();
+    rootScope.addEventListener('theme_changed', this.onThemeChange);
+    mediaSizes.addEventListener('resize', this.onResize);
+  }
+
+  /**
+   * (Re)start the shimmer loop with a freshly drawn pattern WITHOUT touching
+   * the listener registrations. The theme/resize handlers must use this, not
+   * stopAnimation()+startAnimation(): EventListenerBase dispatches over a live
+   * Set, so a listener that removes and re-adds itself while being dispatched
+   * is visited again — for ever (theme-switch freeze, 100% CPU, a new
+   * full-size canvas per pass).
+   */
+  private runAnimation() {
     const {canvas, shimmer} = this;
     const tempId = ++this.tempId;
     const pattern = this.createPattern();
@@ -252,9 +266,6 @@ export default class DialogsPlaceholder {
       // ! tempId can be changed during renderFrame
       return middleware();
     });
-
-    rootScope.addEventListener('theme_changed', this.onThemeChange);
-    mediaSizes.addEventListener('resize', this.onResize);
   }
 
   private stopAnimation() {
@@ -264,8 +275,7 @@ export default class DialogsPlaceholder {
   }
 
   private onThemeChange = () => {
-    this.stopAnimation();
-    this.startAnimation();
+    this.runAnimation();
   };
 
   private onResize = () => {
@@ -276,8 +286,7 @@ export default class DialogsPlaceholder {
       return;
     }
 
-    this.stopAnimation();
-    this.startAnimation();
+    this.runAnimation();
   };
 
   private createPattern() {
