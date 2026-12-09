@@ -14,6 +14,10 @@
  * with model ids and Voice IDs; `persona.platformModels` asks with the
  * stored one; `platformModels.supported` says whether the engine has them.
  *
+ * `harnesses.detect` lists the brains this PC can run (the built-in engine,
+ * plus Claude Code, Codex and Pi when installed): paths and versions only,
+ * no credential. A host harness signs in through its own CLI.
+ *
  * `tools.run` runs one of Pi's built-in tools on this PC, for the Local tools
  * protocol (docs/LOCAL-TOOLS.md). The page decides who may call it; the bridge
  * is the principal's own app either way, which can already run `tools: "full"`
@@ -27,6 +31,7 @@ export const PHANTOMBOT_METHODS = [
   'personas.delete',
   'providers.list',
   'providers.check',
+  'harnesses.detect',
   'voiceModels.providers',
   'voiceModels.check',
   'decisionModels.check',

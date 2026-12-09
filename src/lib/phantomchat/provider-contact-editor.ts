@@ -9,6 +9,10 @@
  * configured and whether a token is stored, `persona.brainCheck` checks that
  * stored token inside the engine (only with its own provider). A typed token
  * is checked with `providers.check`, as on the add-contact pane.
+ *
+ * A contact can also run on a CLI of this PC (Claude Code, Codex, Pi). The
+ * brain readback has no chain, so which one comes from the contact's prefs
+ * (`harness`); such a contact has no token and no model to edit.
  */
 import {
   createModelChooser,
@@ -22,8 +26,13 @@ import {
 import type {ContactVoicePicker} from '@lib/phantomchat/voice-models';
 import {
   checkProviderKey,
+  harnessOptionId,
+  harnessStatusText,
+  isHostHarnessId,
   listProviderOptions,
+  providerBrainConfig,
   type BridgeCall,
+  type HostHarnessId,
   type ProviderCheckResult,
   type ProviderOption
 } from '@lib/phantomchat/provider-contacts';
@@ -47,7 +56,14 @@ export interface ProviderModelEditor {
  * mounts nothing) when this app's engine cannot read a persona's brain yet.
  */
 export async function mountProviderModelEditor(parent: HTMLElement, persona: string, call: BridgeCall,
-  opts: {voice?: ContactVoicePicker; onUnavailable?: (why: string) => void} = {}): Promise<ProviderModelEditor | undefined> {
+  opts: {
+    voice?: ContactVoicePicker;
+    onUnavailable?: (why: string) => void;
+    /** The CLI this contact runs on (contact prefs), when it is not an API provider. */
+    harness?: string;
+    /** Record the contact's CLI after a save (null: it moved to an API provider). */
+    onHarnessSaved?: (harness: HostHarnessId | null) => Promise<void>;
+  } = {}): Promise<ProviderModelEditor | undefined> {
   const voice = opts.voice;
   let brain: BrainInfo;
   let providers: ProviderOption[];
@@ -60,12 +76,17 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
   if(brain.provider && !providers.some((p) => p.id === brain.provider)) {
     providers = [...providers, {id: brain.provider, label: brain.provider, keyOptional: false, checkable: false, autoModel: false}];
   }
+  let harness: HostHarnessId | undefined = isHostHarnessId(opts.harness) ? opts.harness : undefined;
+  if(harness && !providers.some((p) => p.harness === harness)) {
+    // Uninstalled since: still shown, so the editor says what the contact is on.
+    providers = [...providers, {id: harnessOptionId(harness), label: `${harness} (not found on this PC)`, keyOptional: true, checkable: false, autoModel: true, harness}];
+  }
 
   const section = formColumn('provider-contact-model');
   const {container: providerBox, picker: providerPicker} = labelledPicker({
     testId: 'provider-contact-provider', label: 'Provider', placeholder: 'Choose a provider', onChange: () => onProviderChanged()
   });
-  providerPicker.setOptions(providers.map((p) => ({value: p.id, label: p.label})), brain.provider ?? providers[0]?.id);
+  providerPicker.setOptions(providers.map((p) => ({value: p.id, label: p.label})), harness ? harnessOptionId(harness) : brain.provider ?? providers[0]?.id);
   const {container: keyBox, input: keyInput} = textField('provider-contact-token', 'Token', {secret: true, maxLength: 4096});
   const keyNote = noteLine('provider-contact-token-note');
   const models = createModelChooser({testId: 'provider-contact-model-picker', placeholder: 'Enter the token to load models', allowTyped: true});
@@ -80,6 +101,13 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
   const storedFits = () => brain.hasKey && current()?.id === brain.provider;
   const showFields = () => {
     const p = current();
+    // A CLI on this PC signs in and picks its model itself.
+    keyBox.style.display = keyNote.style.display = p?.harness ? 'none' : '';
+    if(p?.harness) {
+      models.container.style.display = 'none';
+      status.textContent = harnessStatusText(p);
+      return;
+    }
     showStoredKey(keyInput, storedFits());
     keyNote.textContent = storedFits() ? 'Token saved. Leave empty to keep it.' :
       brain.hasKey ? `A new provider needs its own token; the saved one stays with ${brain.provider}.` : '';
@@ -101,7 +129,7 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
 
   async function check(): Promise<void> {
     const p = current();
-    if(!p) return;
+    if(!p || p.harness) return;
     const token = keyInput.value.trim();
     const ask = `${p.id}|${token}`;
     if(checked === ask) return;
@@ -145,6 +173,10 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
     busy = true;
     saveBtn.disabled = true;
     try {
+      if(p.harness) {
+        await saveHarness(p.harness, p.label);
+        return;
+      }
       const token = keyInput.value.trim();
       const model = p.autoModel ? p.defaultModel : models.value();
       if(!model) {
@@ -155,7 +187,8 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
         status.textContent = `Enter the ${p.label} token`;
         return;
       }
-      const brainChanged = p.id !== brain.provider || model !== brain.model || !!token;
+      // Leaving a CLI for an API provider is a change even with the same provider and model.
+      const brainChanged = !!harness || p.id !== brain.provider || model !== brain.model || !!token;
       const voiceChanged = !!voice?.changed();
       if(!brainChanged && !voiceChanged) {
         status.textContent = 'Nothing to save';
@@ -179,9 +212,13 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
         status.textContent = 'Saving...';
         await value(call, 'persona.configure', {
           persona,
-          config: {brain: {chain: ['native'], native: {provider: p.id, model, ...(token ? {apiKey: token} : {})}}}
+          config: {brain: providerBrainConfig(p, model, token || undefined)}
         });
         brain = {provider: p.id, model, hasKey: brain.hasKey && p.id === brain.provider || !!token};
+        if(harness) {
+          harness = undefined;
+          await opts.onHarnessSaved?.(null);
+        }
         keyInput.value = '';
         checked = undefined;
         showFields();
@@ -199,6 +236,29 @@ export async function mountProviderModelEditor(parent: HTMLElement, persona: str
       busy = false;
       saveBtn.disabled = false;
     }
+  }
+  /** Move the contact onto a CLI of this PC (and save a changed voice). Runs inside save()'s busy guard. */
+  async function saveHarness(next: HostHarnessId, label: string): Promise<void> {
+    const brainChanged = next !== harness;
+    const voiceChanged = !!voice?.changed();
+    if(!brainChanged && !voiceChanged) {
+      status.textContent = 'Nothing to save';
+      return;
+    }
+    const done: string[] = [];
+    if(brainChanged) {
+      status.textContent = 'Saving...';
+      await value(call, 'persona.configure', {persona, config: {brain: {chain: [next]}}});
+      harness = next;
+      await opts.onHarnessSaved?.(next);
+      done.push(`now on ${label.replace(/ \((on|not found on) this PC\)$/, '')}`);
+    }
+    if(voiceChanged) {
+      status.textContent = 'Saving voice...';
+      await voice!.save();
+      done.push(voice!.value() ? `voice ${voice!.value()}` : 'no voice');
+    }
+    status.textContent = `Saved: ${done.join(', ')}`;
   }
   saveBtn.addEventListener('click', () => void save());
 

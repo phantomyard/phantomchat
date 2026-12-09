@@ -23,9 +23,10 @@ const pick = (id: string, value: string) => {
 };
 afterEach(() => document.body.replaceChildren());
 
-function fakeCall(brain: any = {provider: 'openrouter', model: 'a/b', hasKey: true}) {
+function fakeCall(brain: any = {provider: 'openrouter', model: 'a/b', hasKey: true}, detected?: any[]) {
   return vi.fn(async(method: string, params?: any): Promise<any> => {
     switch(method) {
+      case 'harnesses.detect': return detected ? {ok: true, value: detected} : {ok: false, error: {code: 'not_supported', message: 'old engine'}};
       case 'persona.brain': return {ok: true, value: brain};
       case 'providers.list': return {ok: true, value: [
         {id: 'openrouter', label: 'OpenRouter', checkable: true},
@@ -135,4 +136,49 @@ it('a brain that cannot be read reports why, and the Voice ID still mounts alone
   await vi.waitFor(() => expect(q(parent, 'provider-contact-status').textContent).toBe('Saved: voice nova'));
   alone.destroy();
   expect(voice.destroy).toHaveBeenCalled();
+});
+
+const DETECTED = [
+  {id: 'claude', label: 'Claude Code', builtIn: false, found: true, path: '/usr/local/bin/claude', loginHint: 'claude auth login'},
+  {id: 'codex', label: 'Codex', builtIn: false, found: true, path: '/usr/local/bin/codex', loginHint: 'codex login'}
+];
+const hidden = (el: HTMLElement) => !!el.closest('[style*="display: none"]');
+
+it('a contact on a CLI of this PC shows that CLI, no token or model; moving it to another CLI writes only the chain', async() => {
+  const call = fakeCall({hasKey: false}, DETECTED);
+  const saved: Array<string | null> = [];
+  const parent = document.createElement('div'); document.body.append(parent);
+  const editor = await mountProviderModelEditor(parent, 'claude', call, {harness: 'claude', onHarnessSaved: async(h) => {saved.push(h);}});
+  expect(q(parent, 'provider-contact-provider-value').textContent).toBe('Claude Code (on this PC)');
+  expect(hidden(q(parent, 'provider-contact-token'))).toBe(true);
+  expect(q(parent, 'provider-contact-status').textContent).toContain('claude auth login');
+  await editor!.save();
+  expect(q(parent, 'provider-contact-status').textContent).toBe('Nothing to save');
+  pick('provider-contact-provider', 'harness:codex');
+  await editor!.save();
+  expect(call).toHaveBeenCalledWith('persona.configure', {persona: 'claude', config: {brain: {chain: ['codex']}}});
+  expect(saved).toEqual(['codex']);
+  expect(q(parent, 'provider-contact-status').textContent).toBe('Saved: now on Codex');
+  expect(call.mock.calls.some(([m]) => m === 'providers.check' || m === 'persona.brainCheck')).toBe(false);
+});
+
+it('moving a CLI contact to an API provider writes the native brain and forgets the CLI', async() => {
+  const call = fakeCall({provider: 'openrouter', model: 'a/b', hasKey: true}, DETECTED);
+  const saved: Array<string | null> = [];
+  const parent = document.createElement('div'); document.body.append(parent);
+  const editor = await mountProviderModelEditor(parent, 'claude', call, {harness: 'claude', onHarnessSaved: async(h) => {saved.push(h);}});
+  pick('provider-contact-provider', 'openrouter');
+  expect(hidden(q(parent, 'provider-contact-token'))).toBe(false);
+  await vi.waitFor(() => expect(q(parent, 'provider-contact-model-picker-value').textContent).toBe('a/b'));
+  // Same provider and model as the old native settings: still a change, the chain moves.
+  await editor!.save();
+  expect(call).toHaveBeenCalledWith('persona.configure', {persona: 'claude', config: {brain: {chain: ['native'], native: {provider: 'openrouter', model: 'a/b'}}}});
+  expect(saved).toEqual([null]);
+});
+
+it('a CLI no longer installed is still shown as the contact\'s brain', async() => {
+  const call = fakeCall({hasKey: false}, []);
+  const parent = document.createElement('div'); document.body.append(parent);
+  await mountProviderModelEditor(parent, 'pi', call, {harness: 'pi-host'});
+  expect(q(parent, 'provider-contact-provider-value').textContent).toBe('pi-host (not found on this PC)');
 });

@@ -33,6 +33,12 @@ export interface ContactPrefs {
    * IS this contact. Deleting the contact deletes it. Only on that PC.
    */
   persona?: string;
+  /**
+   * Provider contacts on a CLI of this PC: `claude`, `codex` or `pi-host`.
+   * The engine's brain readback has no chain, so this tells the Edit pane
+   * which one the contact runs on. Absent for an API provider.
+   */
+  harness?: string;
   updatedAt: number;
 }
 
@@ -98,7 +104,7 @@ export async function getContactPrefs(pubkey: string): Promise<ContactPrefs | un
  */
 export async function setContactPrefs(
   pubkey: string,
-  patch: {kind?: ContactKind; localTools?: boolean; persona?: string}
+  patch: {kind?: ContactKind; localTools?: boolean; persona?: string; harness?: string | null}
 ): Promise<ContactPrefs> {
   const key = normalizePubkey(pubkey);
   if(!/^[0-9a-f]{64}$/.test(key)) throw new Error('contact-prefs: expected a hex pubkey');
@@ -107,6 +113,9 @@ export async function setContactPrefs(
   }
   if(patch.persona !== undefined && !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(patch.persona)) {
     throw new Error('contact-prefs: bad persona name');
+  }
+  if(typeof patch.harness === 'string' && !/^[a-z][a-z-]{0,31}$/.test(patch.harness)) {
+    throw new Error('contact-prefs: bad harness id');
   }
   const db = await openDB();
   const next = await new Promise<ContactPrefs>((resolve, reject) => {
@@ -122,6 +131,8 @@ export async function setContactPrefs(
         kind: patch.kind ?? existing?.kind,
         localTools: patch.localTools ?? existing?.localTools,
         ...(patch.persona ?? existing?.persona ? {persona: patch.persona ?? existing?.persona} : {}),
+        // null clears it (the contact moved to an API provider).
+        ...(patch.harness === null ? {} : patch.harness ?? existing?.harness ? {harness: patch.harness ?? existing?.harness} : {}),
         updatedAt: Date.now()
       };
       store.put(record);

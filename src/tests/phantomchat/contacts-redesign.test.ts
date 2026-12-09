@@ -597,6 +597,50 @@ describe('New Contact pane', () => {
     }
   });
 
+  it('Provider: a CLI found on this PC is proposed with no token, and the contact runs on it alone', async() => {
+    (window as any).__phantomchatOwnPubkey = HEX;
+    const PROVIDER_NPUB = npubEncode('a'.repeat(64));
+    const calls: Array<[string, any]> = [];
+    const call = vi.fn(async(method: string, params?: any) => {
+      calls.push([method, params]);
+      switch(method) {
+        case 'providers.list': return {ok: true, value: [{id: 'phantomops', label: 'PhantomOps', checkable: true, autoModel: true, defaultModel: 'auto'}]};
+        case 'harnesses.detect': return {ok: true, value: [
+          {id: 'native', label: 'Built-in (native)', builtIn: true, found: true},
+          {id: 'claude', label: 'Claude Code', builtIn: false, found: true, path: '/opt/homebrew/bin/claude', version: '2.1.0 (Claude Code)', loginHint: 'claude auth login'},
+          {id: 'codex', label: 'Codex', builtIn: false, found: false, loginHint: 'codex login'}
+        ]};
+        case 'personas.list': return {ok: true, value: []};
+        case 'persona.phantomchat.start': return {ok: true, value: {npub: PROVIDER_NPUB, state: 'running'}};
+        default: return {ok: true, value: {}};
+      }
+    });
+    (window as any).phantomchatDesktop = {phantombot: {call}};
+    try {
+      const added = await open();
+      await vi.waitFor(() => expect(q('add-contact-kind-provider')).toBeTruthy());
+      q('add-contact-kind-provider').click();
+      await vi.waitFor(() => expect(q('add-contact-provider-select-value').textContent).toBe('PhantomOps'));
+      expect(document.querySelector('[data-testid="add-contact-provider-select-option-harness:codex"]')).toBeNull();
+      q('add-contact-provider-select').click();
+      (document.querySelector('[data-testid="add-contact-provider-select-option-harness:claude"]') as HTMLElement).click();
+      expect(q('add-contact-provider-select-value').textContent).toBe('Claude Code (on this PC)');
+      expect(q('add-contact-provider-token').closest('[style*="display: none"]')).toBeTruthy();
+      expect(q('add-contact-provider-status').textContent).toContain('claude auth login');
+      (q('add-contact-name') as HTMLInputElement).value = 'Claude';
+      addP2PContact.mockImplementationOnce(async(opts: any) => ({hexPubkey: 'a'.repeat(64), peerId: 2, peerIdTweb: 2, displayName: opts.nickname, isNew: true}));
+      q('add-contact-submit').click();
+      await vi.waitFor(() => expect(added).toHaveBeenCalled());
+      expect(q('add-contact-error').textContent).toBe('');
+      const methods = calls.map(([m]) => m);
+      expect(methods).not.toContain('providers.check');
+      expect(calls.find(([m]) => m === 'persona.configure')?.[1]).toEqual({persona: 'claude', config: {brain: {chain: ['claude']}}});
+      expect(await getContactPrefs('a'.repeat(64))).toMatchObject({kind: 'provider', persona: 'claude', harness: 'claude'});
+    } finally {
+      delete (window as any).__phantomchatOwnPubkey;
+    }
+  });
+
   it('Provider: a rejected token stops the save before any persona exists', async() => {
     (window as any).__phantomchatOwnPubkey = HEX;
     const call = vi.fn(async(method: string) => {

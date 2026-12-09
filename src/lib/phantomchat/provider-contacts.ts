@@ -21,6 +21,30 @@ export interface ProviderOption {
   autoModel: boolean;
   defaultModel?: string;
   keyLabel?: string;
+  /**
+   * Set for a CLI found on this PC (Claude Code, Codex, Pi). It signs in
+   * through its own CLI and picks its own model: no token, no model list.
+   * The contact's brain chain is just this harness.
+   */
+  harness?: HostHarnessId;
+  /** Where the CLI was found, and its first `--version` line, for the status line. */
+  harnessPath?: string;
+  harnessVersion?: string;
+  /** The CLI's sign-in command, e.g. `claude auth login`. */
+  loginHint?: string;
+}
+
+/** Host harnesses the engine can run as a whole brain (phantombot #836). */
+export const HOST_HARNESS_IDS = ['claude', 'codex', 'pi-host'] as const;
+export type HostHarnessId = typeof HOST_HARNESS_IDS[number];
+
+export function isHostHarnessId(value: unknown): value is HostHarnessId {
+  return typeof value === 'string' && (HOST_HARNESS_IDS as readonly string[]).includes(value);
+}
+
+/** The picker id of a host harness option; never collides with a provider id. */
+export function harnessOptionId(harness: HostHarnessId): string {
+  return `harness:${harness}`;
 }
 
 export interface ProviderModelOption {
@@ -70,13 +94,55 @@ export function orderProviderOptions(providers: readonly ProviderOption[]): Prov
 }
 
 /**
- * Providers the engine can run as a contact, pinned order applied. Those that
- * need a base URL are left out: the engine's brain settings have no endpoint
- * field yet.
+ * Claude Code, Codex and Pi when the engine finds them on this PC
+ * (`harnesses.detect`). Not found, or an engine from before #836
+ * (`not_supported`), or any other failure: none, and the picker shows the
+ * API providers alone. Detection never blocks adding a contact.
+ */
+export async function listHarnessOptions(call: BridgeCall): Promise<ProviderOption[]> {
+  let raw: unknown;
+  try {
+    const res = await call('harnesses.detect');
+    if(!res?.ok) return [];
+    raw = res.value;
+  } catch{
+    return [];
+  }
+  return (Array.isArray(raw) ? raw : [])
+  .filter((h) => h && h.builtIn === false && h.found === true && isHostHarnessId(h.id) && typeof h.label === 'string')
+  .map((h) => ({
+    id: harnessOptionId(h.id),
+    label: `${h.label} (on this PC)`,
+    keyOptional: true,
+    checkable: false,
+    autoModel: true,
+    harness: h.id as HostHarnessId,
+    ...(typeof h.path === 'string' ? {harnessPath: h.path} : {}),
+    ...(typeof h.version === 'string' ? {harnessVersion: h.version} : {}),
+    ...(typeof h.loginHint === 'string' ? {loginHint: h.loginHint} : {})
+  }));
+}
+
+/**
+ * What the status line says for a host harness: where it was found, and
+ * that it signs in through its own CLI (the engine does not check sign-in).
+ */
+export function harnessStatusText(p: ProviderOption): string {
+  const found = p.harnessVersion ? `Found ${p.harnessVersion}` : 'Found';
+  const at = p.harnessPath ? ` at ${p.harnessPath}` : '';
+  const login = p.loginHint ? `. Signs in through its own CLI: run "${p.loginHint}" first if you have not` : '. Signs in through its own CLI';
+  return `${found}${at}${login}`;
+}
+
+/**
+ * Providers the engine can run as a contact, pinned order applied, with the
+ * host CLIs found on this PC proposed right after the pinned ones. Providers
+ * that need a base URL are left out: the engine's brain settings have no
+ * endpoint field yet.
  */
 export async function listProviderOptions(call: BridgeCall): Promise<ProviderOption[]> {
-  const raw = await value<any[]>(call, 'providers.list');
-  return orderProviderOptions((Array.isArray(raw) ? raw : [])
+  const [raw, harnesses] = await Promise.all([value<any[]>(call, 'providers.list'), listHarnessOptions(call)]);
+  const providers = orderProviderOptions((Array.isArray(raw) ? raw : [])
   .filter((p) => p && typeof p.id === 'string' && typeof p.label === 'string' && !p.needsBaseUrl)
   .map((p) => ({
     id: p.id,
@@ -87,6 +153,18 @@ export async function listProviderOptions(call: BridgeCall): Promise<ProviderOpt
     ...(typeof p.defaultModel === 'string' ? {defaultModel: p.defaultModel} : {}),
     ...(typeof p.keyLabel === 'string' ? {keyLabel: p.keyLabel} : {})
   })));
+  const pinned = providers.filter((p) => PINNED_PROVIDERS.includes(p.id)).length;
+  return [...providers.slice(0, pinned), ...harnesses, ...providers.slice(pinned)];
+}
+
+/**
+ * The brain settings for a contact on `provider`: a host harness runs alone
+ * (its CLI holds the sign-in and picks the model), an API provider runs on
+ * the built-in engine with its model and key.
+ */
+export function providerBrainConfig(provider: ProviderOption, model: string | undefined, apiKey?: string): Record<string, unknown> {
+  if(provider.harness) return {chain: [provider.harness]};
+  return {chain: ['native'], native: {provider: provider.id, model, ...(apiKey === undefined ? {} : {apiKey})}};
 }
 
 export async function checkProviderKey(call: BridgeCall, provider: string, apiKey: string): Promise<ProviderCheckResult> {
@@ -153,21 +231,24 @@ export interface CreatedProviderContact {
  * a failed add leaves nothing behind.
  */
 export async function createProviderContact(call: BridgeCall, input: CreateProviderContactInput): Promise<CreatedProviderContact> {
-  const model = input.provider.autoModel ? input.provider.defaultModel : (input.model || input.provider.defaultModel);
-  if(!model) throw new ProviderContactError('invalid_argument', 'Choose a model');
-  if(!input.apiKey && !input.provider.keyOptional) throw new ProviderContactError('invalid_argument', 'Enter a token');
+  const harness = input.provider.harness;
+  const model = harness ? undefined : input.provider.autoModel ? input.provider.defaultModel : (input.model || input.provider.defaultModel);
+  if(!harness && !model) throw new ProviderContactError('invalid_argument', 'Choose a model');
+  if(!harness && !input.apiKey && !input.provider.keyOptional) throw new ProviderContactError('invalid_argument', 'Enter a token');
   const displayName = input.displayName.trim() || input.provider.label;
   const existing = await value<string[]>(call, 'personas.list');
   const persona = providerPersonaName(displayName, Array.isArray(existing) ? existing : []);
 
   await value(call, 'personas.create', {
     persona,
-    options: {identity: `${displayName}, an AI assistant on ${input.provider.label} (${model}), reached as a PhantomChat contact`}
+    options: {identity: harness ?
+      `${displayName}, an AI assistant on ${input.provider.label.replace(/ \(on this PC\)$/, '')} on this PC, reached as a PhantomChat contact` :
+      `${displayName}, an AI assistant on ${input.provider.label} (${model}), reached as a PhantomChat contact`}
   });
   try {
     await value(call, 'persona.configure', {
       persona,
-      config: {brain: {chain: ['native'], native: {provider: input.provider.id, model, apiKey: input.apiKey}}}
+      config: {brain: providerBrainConfig(input.provider, model, harness ? undefined : input.apiKey)}
     });
     await value(call, 'persona.phantomchat.allow', {persona, npub: input.ownNpub});
   } catch(err) {
