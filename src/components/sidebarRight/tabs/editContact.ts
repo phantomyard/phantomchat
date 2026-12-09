@@ -143,7 +143,14 @@ export default class AppEditContactTab extends SliderSuperTab {
             this.middlewareHelper.get().onDestroy(() => alone.destroy());
           };
           void mountProviderModelEditor(modelSection.content, providerPersona, (method, params) => bridge.call(method, params), {
-            voice, onUnavailable: (reason) => {why = reason;}
+            voice,
+            onUnavailable: (reason) => {why = reason;},
+            harness: prefs?.harness,
+            // The brain is already saved; a prefs store that cannot write only
+            // costs the Edit pane its preselection, so it is logged, not thrown.
+            onHarnessSaved: (harness) => prefsMod.setContactPrefs(contactPubkey, {harness}).then(() => {}, (err) => {
+              console.warn('[PhantomChat] could not save the contact\'s CLI', err);
+            })
           })
           .then((editor) => {
             if(!editor) fallback(why);

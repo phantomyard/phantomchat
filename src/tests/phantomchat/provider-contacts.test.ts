@@ -2,6 +2,8 @@ import {describe, expect, it, vi} from 'vitest';
 import {
   checkProviderKey,
   createProviderContact,
+  harnessStatusText,
+  listHarnessOptions,
   listProviderOptions,
   providerPersonaName,
   type BridgeCall,
@@ -89,6 +91,57 @@ describe('provider contacts', () => {
     await createProviderContact(b.call, {displayName: 'Ops', provider: auto, model: 'ignored', apiKey: 'k', ownNpub: ME});
     expect(b.calls[2][1].config.brain.native.model).toBe('phantomops/auto');
     await expect(createProviderContact(fakeBridge().call, {displayName: 'X', provider: OPENROUTER, model: 'm', apiKey: '', ownNpub: ME})).rejects.toThrow('token');
+  });
+});
+
+describe('host CLIs as Provider options (Claude Code, Codex, Pi)', () => {
+  const DETECTED = [
+    {id: 'native', label: 'Built-in (native)', builtIn: true, found: true, version: 'pi 1.8.0'},
+    {id: 'claude', label: 'Claude Code', builtIn: false, found: true, path: '/opt/homebrew/bin/claude', version: '2.1.0 (Claude Code)', loginHint: 'claude auth login'},
+    {id: 'codex', label: 'Codex', builtIn: false, found: false, loginHint: 'codex login'},
+    {id: 'pi-host', label: 'Pi', builtIn: false, found: true, path: '/home/me/.local/bin/pi', loginHint: 'pi'},
+    {id: 'mystery', label: 'Mystery', builtIn: false, found: true}
+  ];
+  const bridge = (detect: any): BridgeCall => async(method: string) => {
+    if(method === 'providers.list') return {ok: true, value: [{id: 'openrouter', label: 'OpenRouter'}, {id: 'anthropic', label: 'Anthropic'}, {id: 'phantomops', label: 'PhantomOps'}]};
+    if(method === 'harnesses.detect') return detect;
+    return {ok: true, value: null};
+  };
+  const CLAUDE: ProviderOption = {
+    id: 'harness:claude', label: 'Claude Code (on this PC)', keyOptional: true, checkable: false, autoModel: true,
+    harness: 'claude', harnessPath: '/opt/homebrew/bin/claude', harnessVersion: '2.1.0 (Claude Code)', loginHint: 'claude auth login'
+  };
+
+  it('proposes only the found host CLIs, right after the pinned providers', async() => {
+    const options = await listProviderOptions(bridge({ok: true, value: DETECTED}));
+    expect(options.map((p) => p.id)).toEqual(['phantomops', 'anthropic', 'harness:claude', 'harness:pi-host', 'openrouter']);
+    expect(options[2]).toEqual(CLAUDE);
+  });
+
+  it('lists the API providers alone when the engine is too old or detection fails', async() => {
+    for(const detect of [{ok: false, error: {code: 'not_supported', message: 'Update the engine'}}, Promise.reject(new Error('gone'))]) {
+      expect((await listProviderOptions(bridge(detect))).map((p) => p.id)).toEqual(['phantomops', 'anthropic', 'openrouter']);
+    }
+    expect(await listHarnessOptions(bridge({ok: true, value: 'nonsense'}))).toEqual([]);
+  });
+
+  it('says where the CLI is and how it signs in', () => {
+    expect(harnessStatusText(CLAUDE)).toBe('Found 2.1.0 (Claude Code) at /opt/homebrew/bin/claude. Signs in through its own CLI: run "claude auth login" first if you have not');
+  });
+
+  it('creates the contact on the CLI alone: no token, no model, no native settings', async() => {
+    const b = fakeBridge();
+    const res = await createProviderContact(b.call, {displayName: 'Claude', provider: CLAUDE, apiKey: '', ownNpub: ME});
+    expect(res).toEqual({persona: 'claude-2', npub: BOT});
+    expect(b.calls[1][1].options.identity).toBe('Claude, an AI assistant on Claude Code on this PC, reached as a PhantomChat contact');
+    expect(b.calls[2][1].config).toEqual({brain: {chain: ['claude']}});
+  });
+
+  it('never sends a typed token to a CLI contact', async() => {
+    const b = fakeBridge();
+    await createProviderContact(b.call, {displayName: 'Codex', provider: {...CLAUDE, id: 'harness:codex', harness: 'codex'}, apiKey: 'sk-stray', ownNpub: ME});
+    expect(JSON.stringify(b.calls)).not.toContain('sk-stray');
+    expect(b.calls[2][1].config).toEqual({brain: {chain: ['codex']}});
   });
 });
 

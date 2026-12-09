@@ -102,6 +102,8 @@ export interface EngineLike {
   decisionModels: {
     check(provider: string, apiKey: string): Promise<unknown>;
   };
+  /** Engines from before host harness detection (phantombot #836) lack it. */
+  harnesses?: {detect(): Promise<unknown>};
   /** Engines from before Specialized Models lack it. */
   embeddings?: {check(input: unknown): Promise<unknown>; providers?(): Promise<unknown>};
   /** Engines from before PhantomOps platform models (phantombot #794) lack it. */
@@ -340,6 +342,9 @@ export function createDispatcher(
         const baseUrl = optStr(p, 'baseUrl');
         return engine.providers.check(provider, apiKey, baseUrl === undefined ? undefined : {baseUrl});
       }
+      case 'harnesses.detect':
+        if(!engine.harnesses) throw new BridgeError('not_supported', 'Update the engine for Claude Code, Codex and Pi');
+        return engine.harnesses.detect();
       case 'voiceModels.providers':
         if(!engine.voiceModels) throw new BridgeError('not_supported', 'Update the engine for Voice Models');
         return engine.voiceModels.providers();

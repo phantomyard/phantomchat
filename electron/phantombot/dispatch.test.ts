@@ -246,6 +246,14 @@ describe('phantombot host dispatcher', () => {
       expect(badKey[0]).toMatchObject({id: 3, error: {code: 'invalid_argument'}});
     });
 
+    it('detects host harnesses, or says the engine is too old', async() => {
+      const {engine} = fakeEngine();
+      expect((await send(engine, {id: 1, method: 'harnesses.detect'}))[0]).toMatchObject({id: 1, error: {code: 'not_supported'}});
+      const found = [{id: 'native', label: 'Built-in (native)', builtIn: true, found: true}, {id: 'claude', label: 'Claude Code', builtIn: false, found: true, path: '/x/claude'}];
+      engine.harnesses = {detect: vi.fn(async() => found)};
+      expect(await send(engine, {id: 2, method: 'harnesses.detect'})).toEqual([{id: 2, result: found}]);
+    });
+
     it('refreshes a persona\'s memory index, or says the engine is too old', async() => {
       const {engine, persona} = fakeEngine();
       expect((await send(engine, {id: 1, method: 'persona.memory.refresh', params: {persona: 'p'}}))[0]).toMatchObject({error: {code: 'not_supported'}});

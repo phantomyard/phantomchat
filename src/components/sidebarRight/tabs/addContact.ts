@@ -32,7 +32,9 @@ import {applyNewContactVoice, createNewContactVoicePicker, newContactVoiceHint, 
  *              Notifications
  *   Human    — npub, Human avatar, Contact Name, Notifications
  *   Provider — desktop only: provider, token, model, Phantom avatar,
- *              Contact Name, Notifications
+ *              Contact Name, Notifications. Claude Code, Codex and Pi
+ *              found on this PC are offered too, with no token or model
+ *              (they sign in through their own CLI).
  *
  * There is no Local tools toggle: on a desktop build, adding a Phantom or a
  * Provider grants it local tools silently (see addTypedContact). Anyone who
@@ -50,6 +52,8 @@ export interface AddContactSubmit {
   notifications: boolean;
   /** Provider contacts: the bundled-engine persona behind the npub. */
   persona?: string;
+  /** Provider contacts on a CLI of this PC: which one (claude, codex, pi-host). */
+  harness?: string;
 }
 
 export interface ShowAddContactOptions {
@@ -502,15 +506,20 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
     modelPicker.setOptions([]);
     const p = currentProvider();
     tokenField.label.textContent = p?.keyLabel || 'Token';
+    // A CLI on this PC signs in through itself: no token to type or check.
+    tokenField.container.style.display = p?.harness ? 'none' : '';
     syncModelRow();
-    providerStatus.textContent = p && !p.checkable ? 'This provider cannot be verified; its key is used as given' : '';
+    providerStatus.textContent = p?.harness ? harnessStatusText(p) :
+      p && !p.checkable ? 'This provider cannot be verified; its key is used as given' : '';
   };
 
+  let harnessStatusText: (p: ProviderOption) => string = () => '';
   const loadProviders = async() => {
     if(providers) return;
     try {
-      const {listProviderOptions} = await import('@lib/phantomchat/provider-contacts');
-      providers = await listProviderOptions(call);
+      const mod = await import('@lib/phantomchat/provider-contacts');
+      harnessStatusText = mod.harnessStatusText;
+      providers = await mod.listProviderOptions(call);
       providerPicker.setOptions(providers.map((p) => ({value: p.id, label: p.label})), providers[0]?.id);
       resetCheck();
     } catch(err) {
@@ -570,7 +579,7 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
     checkTimer = undefined;
     const p = currentProvider();
     const token = tokenInput.value.trim();
-    if(!p || !token) {
+    if(!p || !token || p.harness) {
       syncSubmit();
       return;
     }
@@ -605,7 +614,7 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
     if(checked || modelPicker.getOptions().length) resetCheck();
     if(checkTimer !== undefined) clearTimeout(checkTimer);
     checkTimer = undefined;
-    if(!currentProvider() || !tokenInput.value.trim()) {
+    if(!currentProvider() || currentProvider().harness || !tokenInput.value.trim()) {
       syncSubmit();
       return;
     }
@@ -663,15 +672,16 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
       nameField.input.focus();
       return;
     }
-    const token = tokenInput.value.trim();
-    if(!token) {
+    // A CLI on this PC has no token and no model: its own sign-in and model apply.
+    const token = p.harness ? '' : tokenInput.value.trim();
+    if(!p.harness && !token) {
       errorEl.textContent = 'Enter the token';
       return;
     }
     // A check for this exact provider and token is reused, so a save after a
     // token blur (or after picking a model) never asks the provider twice.
     let result = checked && checked.provider === p.id && checked.token === token ? checked.result : undefined;
-    if(!result) {
+    if(!result && !p.harness) {
       const generation = ++checkGeneration;
       providerStatus.textContent = 'Checking token...';
       try {
@@ -699,14 +709,14 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
         }
       }
     }
-    if(result.status === 'invalid') {
+    if(result?.status === 'invalid') {
       errorEl.textContent = 'The provider rejected this token';
       return;
     }
     // The model picker is filled and preselected by now, so a save takes the
     // model the user can see. Nothing is chosen behind their back.
-    const model = p.autoModel ? p.defaultModel : (modelPicker.getValue() || p.defaultModel);
-    if(!model) {
+    const model = p.harness ? undefined : p.autoModel ? p.defaultModel : (modelPicker.getValue() || p.defaultModel);
+    if(!p.harness && !model) {
       errorEl.textContent = 'Choose a model';
       return;
     }
@@ -746,7 +756,8 @@ export function createAddContactForm(opts: AddContactFormOptions): AddContactFor
         nickname: nameField.value.trim(),
         kind: 'provider',
         notifications: notifications.input.checked,
-        persona: created.persona
+        persona: created.persona,
+        ...(p.harness ? {harness: p.harness} : {})
       });
       opts.onDone();
       onContactAdded?.(result.peerIdTweb, result.displayName);
@@ -920,7 +931,8 @@ export async function addTypedContact(managers: AppManagers, submit: AddContactS
       // Mirror only, for a rollback to an older build; main's grant below is
       // the truth and nothing reads this to decide.
       localTools: false,
-      ...(submit.persona ? {persona: submit.persona} : {})
+      ...(submit.persona ? {persona: submit.persona} : {}),
+      ...(submit.harness ? {harness: submit.harness} : {})
     });
     wrote = true;
   } catch(err) {
