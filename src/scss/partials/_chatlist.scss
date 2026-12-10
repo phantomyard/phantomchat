@@ -902,3 +902,56 @@ ul.chatlist {
     display: none;
   }
 }
+
+// Phantom activity bubble (src/lib/phantomchat/activity/ui.ts): a quiet,
+// tinted bubble above the input that shows what a phantom is doing, then
+// collapses to a one-line summary. Deliberately smaller and greyer than a
+// message so it never reads as one.
+.phantom-activity[hidden] { display: none; }
+.phantom-activity {
+  position: absolute;
+  left: max(1rem, calc((100% - 728px) / 2));
+  bottom: calc(var(--chat-input-size, 3.375rem) + 1.25rem);
+  z-index: 4;
+  max-width: min(420px, calc(100% - 2rem));
+  padding: .375rem .75rem;
+  border-radius: 12px 12px 12px 4px;
+  background: color-mix(in srgb, var(--primary-color) 10%, var(--surface-color, #fff));
+  border: 1px solid color-mix(in srgb, var(--primary-color) 18%, transparent);
+  color: var(--secondary-text-color);
+  font-size: .8125rem;
+  font-style: italic;
+  line-height: 1.35;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+  opacity: .95;
+  transition: opacity .2s ease;
+
+  &.is-done { opacity: .8; }
+}
+.phantom-activity-head {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.phantom-activity-lines:not(:empty) { margin-top: .25rem; }
+.phantom-activity-line {
+  display: flex;
+  gap: .375rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+
+  > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  &.is-decision { color: var(--primary-text-color); font-weight: 500; }
+}
+.phantom-activity-glyph { flex-shrink: 0; width: 1em; text-align: center; font-style: normal; }
+.phantom-activity:not(.is-done) .phantom-activity-line.is-tool:last-child .phantom-activity-glyph {
+  animation: phantom-activity-spin 1.2s linear infinite;
+}
+@keyframes phantom-activity-spin { to { transform: rotate(360deg); } }
