@@ -64,6 +64,13 @@ describe('planGroupRequest — who may ask', () => {
     expect(planGroupRequest(facts({senderKind: undefined})).op).toBe('refuse');
   });
 
+  it('accepts a Provider contact as the requester (rename, add)', () => {
+    const session = group({kind: 'session'});
+    const rename = facts({group: session, senderKind: 'provider', request: {t: 'request', requestId: 'r', groupId: GID, action: 'rename', name: 'New title', asked: true}});
+    expect(planGroupRequest(rename)).toEqual({op: 'rename', name: 'New title', asked: true});
+    expect(planGroupRequest(facts({senderKind: 'provider'}))).toEqual({op: 'add', target: KAI});
+  });
+
   it('refuses an archived group and an unknown group', () => {
     expect(planGroupRequest(facts({group: group({archivedAt: 5})})).op).toBe('refuse');
     expect(planGroupRequest(facts({group: null})).op).toBe('refuse');
@@ -84,7 +91,13 @@ describe('planGroupRequest — membership', () => {
 
   it('refuses a target of unknown kind (not a contact)', () => {
     expect(planGroupRequest(facts({target: {pubkey: KAI, kind: undefined}})).op).toBe('refuse');
-    expect(planGroupRequest(facts({target: {pubkey: KAI, kind: 'provider'}})).op).toBe('refuse');
+  });
+
+  it('adds and removes a Provider contact like a phantom (desktop AI contact)', () => {
+    expect(planGroupRequest(facts({target: {pubkey: KAI, kind: 'provider'}}))).toEqual({op: 'add', target: KAI});
+    const g = group({members: [ME, ROBBIE, KAI]});
+    const rm = facts({group: g, request: {t: 'request', requestId: 'r', groupId: GID, action: 'remove_member', target: KAI}, target: {pubkey: KAI, kind: 'provider'}});
+    expect(planGroupRequest(rm)).toEqual({op: 'remove', target: KAI});
   });
 
   it('removes a phantom member, and treats repeats as done', () => {
@@ -241,6 +254,23 @@ describe('handleGroupRequest', () => {
     expect(r).toMatchObject({status: 'ok', target: KAI, members: [ME, ROBBIE, CORINNE, KAI]});
     expect(deps.replies).toHaveLength(1);
     expect(deps.replies[0].to).toBe(ROBBIE);
+  });
+
+  it('a Provider contact may rename and pull in another Provider contact by name', async() => {
+    kinds[ROBBIE] = 'provider';
+    kinds[KAI] = 'provider';
+    try {
+      g = group({kind: 'session'});
+      const ren = await handleGroupRequest(req({requestId: 'p1', action: 'rename', name: 'Windows test', asked: true}), deps);
+      expect(ren?.status).toBe('ok');
+      expect(g.name).toBe('Windows test');
+      const add = await handleGroupRequest(req({requestId: 'p2', action: 'add_member', target: 'kai'}), deps);
+      expect(add).toMatchObject({status: 'ok', target: KAI});
+      expect(deps.addMember).toHaveBeenCalledWith(GID, KAI);
+    } finally {
+      kinds[ROBBIE] = 'phantom';
+      kinds[KAI] = 'phantom';
+    }
   });
 
   it('refuses removing a human and changes nothing', async() => {

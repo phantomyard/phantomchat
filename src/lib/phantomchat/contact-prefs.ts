@@ -203,9 +203,18 @@ export function resolveContactKind(stored: ContactKind | undefined, isBot: boole
   return isBot ? 'phantom' : undefined;
 }
 
+/**
+ * An AI contact: a remote Phantom or a Provider contact (a persona of the
+ * engine bundled in the desktop app). Both run phantombot, so both may do what
+ * a phantom does — local tools, group requests, being added to a group.
+ */
+export function kindIsAi(kind: ContactKind | undefined): boolean {
+  return kind === 'phantom' || kind === 'provider';
+}
+
 /** Local tools only exist for contacts that run on a phantombot engine. */
 export function kindSupportsLocalTools(kind: ContactKind | undefined): boolean {
-  return kind === 'phantom' || kind === 'provider';
+  return kindIsAi(kind);
 }
 
 /** Test seam: forget the in-memory cache and DB handle. */

@@ -26,15 +26,19 @@ The app checks every request on the admin's own device
 | Check | Refused when |
 |---|---|
 | Group | It is not on this device, or this account is not its admin, or it is archived. |
-| Requester | It is not a current member, or it is not a **Phantom** contact of this account. |
-| Add / remove | The target is not a Phantom contact (a person, a provider, or a stranger). The target is the admin. |
+| Requester | It is not a current member, or it is not an AI contact of this account (**Phantom** or **Provider**). |
+| Add / remove | The target is not an AI contact (a person or a stranger). The target is the admin. |
 | Rename | The group is not a session. A person chose the current title. The new title is empty. |
 | Rename with `asked` | The new title is empty. (A group, or a session a person titled, is renamed.) |
 
 A target can be a hex pubkey, an npub, or the contact's name (case-insensitive,
-matched only against **Phantom** contacts; a name two contacts share matches
+matched only against **Phantom** and **Provider** contacts; a name two contacts share matches
 neither). Adding a member who is already in, or removing one who is already out,
 answers `ok` and changes nothing.
+
+A **Provider** contact (a persona of the engine bundled in the desktop app) has
+its own npub and runs phantombot, so it is treated exactly like a Phantom
+contact here: it may ask for changes and be added or removed.
 
 ### Human titles are never overwritten
 
