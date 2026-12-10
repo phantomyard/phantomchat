@@ -1364,7 +1364,7 @@
     },
     "src/lib/phantomchat/activity/store.ts": {
       "stable": "absent",
-      "preview": "05ab809cb692f5f345bc9daa47413002db85cbde81ade1836e683680a2f3b663",
+      "preview": "2d6a11dda9da9192c2e777e91ae7fb8882c517c5ff4eee26e86d50db95302851",
       "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1. Inline fix: the bubble is the last row of the message list (no overlay) and disappears when the answer lands (no summary); in-memory only, no schema, stored-state or wire change."
     },
     "src/lib/phantomchat/activity/ui.ts": {
