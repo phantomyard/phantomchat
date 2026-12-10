@@ -34,7 +34,7 @@ import {decodePubkey} from './nostr-identity';
 import {groupRequestContent, groupRequestTags} from './group-requests-wire';
 import {DEFAULT_SESSION_GROUP_NAME, SESSION_NAME_PREFIX_LENGTH} from './group-sessions';
 import type {GroupRecord} from './group-types';
-import type {ContactKind} from './contact-prefs';
+import {kindIsAi, type ContactKind} from './contact-prefs';
 
 export type GroupRequestAction = 'add_member' | 'remove_member' | 'rename';
 export const GROUP_REQUEST_ACTIONS: readonly GroupRequestAction[] = ['add_member', 'remove_member', 'rename'];
@@ -144,7 +144,7 @@ export function planGroupRequest(f: GroupRequestFacts): GroupRequestPlan {
   if(!group) return refuse('this group is not on the principal\'s app');
   if(group.adminPubkey !== f.ownPubkey) return refuse('the principal is not this group\'s admin, so the app cannot change it');
   if(!group.members.includes(f.sender)) return refuse('you are not a member of this group');
-  if(f.senderKind !== 'phantom') return refuse('only a Phantom contact can ask for group changes');
+  if(!kindIsAi(f.senderKind)) return refuse('only a Phantom or Provider contact can ask for group changes');
   if(group.archivedAt) return refuse('this group is archived (read-only)');
   const isSession = group.kind === 'session';
 
@@ -162,7 +162,7 @@ export function planGroupRequest(f: GroupRequestFacts): GroupRequestPlan {
   if('error' in f.target) return {op: 'refuse', status: 'error', message: f.target.error};
   const {pubkey, kind} = f.target;
   if(pubkey === f.ownPubkey || pubkey === group.adminPubkey) return refuse('the group\'s admin can never be added or removed by a phantom');
-  if(kind !== 'phantom') return refuse('only Phantom contacts can be added or removed by a phantom, never a person');
+  if(!kindIsAi(kind)) return refuse('only Phantom or Provider contacts can be added or removed by a phantom, never a person');
   if(request.action === 'add_member') {
     if(group.members.includes(pubkey)) return {op: 'none', message: 'already a member', target: pubkey};
     return {op: 'add', target: pubkey};
@@ -300,7 +300,7 @@ export async function handleGroupRequest(
         const contacts = await deps.listContacts();
         const kinds = new Map<string, ContactKind | undefined>();
         await Promise.all(contacts.map(async(c) => kinds.set(c.pubkey, await deps.kindOf(c.pubkey))));
-        const resolved = resolveTargetRef(request.target, contacts, (pk) => kinds.get(pk) === 'phantom');
+        const resolved = resolveTargetRef(request.target, contacts, (pk) => kindIsAi(kinds.get(pk)));
         if('error' in resolved) {
           target = resolved;
         } else {
