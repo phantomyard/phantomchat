@@ -56,6 +56,24 @@ describe('activity store', () => {
     expect(s.get(5)!.payload.id).toBe('t2');
   });
 
+  it('a late event from a replaced turn never brings it back', () => {
+    const s = new ActivityStore();
+    expect(s.apply(5, 'a', payload({id: 't1', seq: 1}), 100)).toBe(true);
+    expect(s.apply(5, 'a', payload({id: 't2', seq: 1}), 110)).toBe(true);
+    // Delayed t1 update, even with a higher seq and a fresh timestamp: retired.
+    expect(s.apply(5, 'a', payload({id: 't1', seq: 9}), 120)).toBe(false);
+    expect(s.apply(5, 'a', payload({id: 't1', seq: 9, done: true}), 120)).toBe(false);
+    expect(s.get(5)!.payload.id).toBe('t2');
+    // An unseen older turn (created before the drawn one) is dropped as well.
+    expect(s.apply(5, 'a', payload({id: 't0', seq: 5}), 105)).toBe(false);
+    expect(s.get(5)!.payload.id).toBe('t2');
+    // Retirement survives the bubble expiring.
+    s.clear(5);
+    expect(s.apply(5, 'a', payload({id: 't1', seq: 10}), 130)).toBe(false);
+    // A newer turn still replaces normally.
+    expect(s.apply(5, 'a', payload({id: 't3', seq: 1}), 130)).toBe(true);
+  });
+
   it('expires a silent live turn and a finished summary', () => {
     let now = 1_000;
     const s = new ActivityStore(() => now);

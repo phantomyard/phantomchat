@@ -87,7 +87,7 @@ export class PhantomChatActivityReceive {
     } catch{
       return;
     }
-    return this.store.apply(peerId, event.pubkey, payload) ? peerId : undefined;
+    return this.store.apply(peerId, event.pubkey, payload, event.created_at) ? peerId : undefined;
   }
 }
 
