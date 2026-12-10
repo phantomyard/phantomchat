@@ -284,8 +284,8 @@
     },
     "src/components/chat/input.ts": {
       "stable": "00902fb8dd1f3fb11ad72d8746fcbde66f54daf52e8d6c77f2c664f208e8bdb5",
-      "preview": "740872b7fc3057f48bebcb2eee322c04f5449aa1228482e974f18430ae5eb093",
-      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review. Forward-with-comment fix: sendMessageInner snapshots the pending forward state before the send branches run, so the comment's onMessageSent/clearHelper teardown no longer drops the forwards. Send-ordering only; no schema, stored-format, identity or wire change. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+      "preview": "2be408c4a014712e40fd544cec3d47dc522aa4dcce39ccac4a8824a3923b81c9",
+      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review. Forward-with-comment fix: sendMessageInner snapshots the pending forward state before the send branches run, so the comment's onMessageSent/clearHelper teardown no longer drops the forwards. Send-ordering only; no schema, stored-format, identity or wire change. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1. Inline fix: the bubble is the last row of the message list (no overlay) and disappears when the answer lands (no summary); in-memory only, no schema, stored-state or wire change."
     },
     "src/lib/phantomchat/phantomchat-message-handler.ts": {
       "stable": "9d6ed16c9b03e75a8ddda77de59b2aa883c0928bbfca5cb0fad8d59c2991784e",
@@ -1364,13 +1364,13 @@
     },
     "src/lib/phantomchat/activity/store.ts": {
       "stable": "absent",
-      "preview": "251a3c2b7ede1bc1e1d2bd3821c03e67fbd6abb17072ae2a48539ca2792aff68",
-      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+      "preview": "2d6a11dda9da9192c2e777e91ae7fb8882c517c5ff4eee26e86d50db95302851",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1. Inline fix: the bubble is the last row of the message list (no overlay) and disappears when the answer lands (no summary); in-memory only, no schema, stored-state or wire change."
     },
     "src/lib/phantomchat/activity/ui.ts": {
       "stable": "absent",
-      "preview": "9506a587c416abf3d43a370563211b4383e6abf28afa513230fd5c43968a8fab",
-      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+      "preview": "2f6f1c70f8bbfe07b3c8f9e9334010a0ede4183b25b6547516b7e1e13ddffd3c",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1. Inline fix: the bubble is the last row of the message list (no overlay) and disappears when the answer lands (no summary); in-memory only, no schema, stored-state or wire change."
     },
     "src/lib/phantomchat/activity/wire.ts": {
       "stable": "absent",
