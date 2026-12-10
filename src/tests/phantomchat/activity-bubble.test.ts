@@ -76,6 +76,24 @@ describe('activity store', () => {
     expect(s.apply(5, 'a', payload({id: 't3', seq: 1}), 130)).toBe(true);
   });
 
+  it('a finished turn never clears another author\'s live bubble', () => {
+    const s = new ActivityStore();
+    expect(s.apply(5, 'a', payload({id: 'a1', seq: 1}), 100)).toBe(true);
+    expect(s.apply(5, 'b', payload({id: 'b1', seq: 1}), 110)).toBe(true);
+    expect(s.apply(5, 'a', payload({id: 'a1', seq: 2, done: true}), 120)).toBe(true);
+    expect(s.get(5)?.payload.id).toBe('b1');
+  });
+
+  it('a turn finishing in one chat does not block the same phantom in another chat', () => {
+    const s = new ActivityStore();
+    expect(s.apply(5, 'a', payload({id: 'group-turn', seq: 1}), 100)).toBe(true);
+    expect(s.apply(6, 'a', payload({id: 'dm-turn', seq: 1, done: true}), 120)).toBe(true);
+    expect(s.apply(5, 'a', payload({id: 'group-turn', seq: 2}), 110)).toBe(true);
+    expect(s.get(5)?.payload.seq).toBe(2);
+    // An unseen turn in chat 5 is not held back by chat 6's floor either.
+    expect(s.apply(5, 'b', payload({id: 'x', seq: 1}), 115)).toBe(true);
+  });
+
   it('expires a silent live turn; a finished turn leaves nothing behind', () => {
     let now = 1_000;
     const s = new ActivityStore(() => now);
