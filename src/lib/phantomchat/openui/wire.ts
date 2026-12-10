@@ -26,9 +26,13 @@ export const OPENUI_LANGUAGE = 'openui';
 /** Fence language of a FORWARDED card: drawn, but its actions are off. */
 export const OPENUI_FORWARDED_LANGUAGE = 'openui-forwarded';
 
-/** The rumor tag this app adds to every message it sends. */
+/**
+ * The rumor tag this app adds to every message it sends: cards, and the live
+ * activity bubble (../activity/wire.ts, kept in sync by hand: this file stays
+ * dependency-free for the service worker).
+ */
 export function capsTag(): string[] {
-  return ['caps', OPENUI_CAP];
+  return ['caps', OPENUI_CAP, 'activity:1'];
 }
 
 export type CardActionPayload = {

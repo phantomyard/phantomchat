@@ -30,6 +30,8 @@ import rootScope from '@lib/rootScope';
 import {handleRelayMessage as handleRelayMessageImpl, IncomingEdit} from './chat-api-receive';
 import {phantomchatReactionsReceive} from './phantomchat-reactions-receive';
 import {phantomchatTypingReceive} from './phantomchat-typing-receive';
+import {phantomchatActivityReceive} from './activity/receive';
+import {NOSTR_KIND_ACTIVITY} from './activity/wire';
 import {setChatAPI as setReactionsChatAPI} from './phantomchat-reactions-publish';
 import {swallowHandler} from './log-swallow';
 import {getVoiceUploadQueue} from './voice-upload-queue';
@@ -499,6 +501,13 @@ export class ChatAPI {
         });
         return;
       }
+      if(event.kind === NOSTR_KIND_ACTIVITY) {
+        // NIP-16 ephemeral, NIP-44 encrypted: a phantom's live activity bubble.
+        phantomchatActivityReceive.onActivity(event as any, this.relayPool.getPrivateKey?.()).catch((err) => {
+          this.log.debug('[ChatAPI] activity onActivity failed:', err);
+        });
+        return;
+      }
       if(event.kind === NOSTR_KIND_P2P_SIGNAL) {
         // WebRTC signaling (kind 21050): NIP-44-direct, signed with the peer's
         // real key. Decrypt with the conversation key derived from our secret
@@ -544,6 +553,7 @@ export class ChatAPI {
 
     phantomchatReactionsReceive.setOwnPubkey(this.ownId);
     phantomchatTypingReceive.setOwnPubkey(this.ownId);
+    phantomchatActivityReceive.setOwnPubkey(this.ownId);
     phantomchatReactionsReceive.setMessageResolver(async(eventId) => {
       const {getMessageStore} = await import('./message-store');
       const store = getMessageStore();

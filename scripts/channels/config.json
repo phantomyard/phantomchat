@@ -284,8 +284,8 @@
     },
     "src/components/chat/input.ts": {
       "stable": "00902fb8dd1f3fb11ad72d8746fcbde66f54daf52e8d6c77f2c664f208e8bdb5",
-      "preview": "7e88bf49d75f94f9e1ebd39a94071a214838d2508887e1407651c8de417a41ed",
-      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review. Forward-with-comment fix: sendMessageInner snapshots the pending forward state before the send branches run, so the comment's onMessageSent/clearHelper teardown no longer drops the forwards. Send-ordering only; no schema, stored-format, identity or wire change."
+      "preview": "740872b7fc3057f48bebcb2eee322c04f5449aa1228482e974f18430ae5eb093",
+      "reason": "Group sync lockout correction: per-peer ephemeral send guards and independent selected-history catch-up; compact blue status pills and copy. No persistent schema, database, protocol, CRDT payload or encryption changes. Existing deletion/archive semantics retained. Requires independent exact-head review. Forward-with-comment fix: sendMessageInner snapshots the pending forward state before the send branches run, so the comment's onMessageSent/clearHelper teardown no longer drops the forwards. Send-ordering only; no schema, stored-format, identity or wire change. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
     },
     "src/lib/phantomchat/phantomchat-message-handler.ts": {
       "stable": "9d6ed16c9b03e75a8ddda77de59b2aa883c0928bbfca5cb0fad8d59c2991784e",
@@ -1159,8 +1159,8 @@
     },
     "src/lib/phantomchat/chat-api.ts": {
       "stable": "d34d6ed420e040e3d4db956866ae00f158931bde84731a9f9123cff5f439fc63",
-      "preview": "ea7556e44c7ca4b0f5c86eda73a5d351bc4916290ca64909f9d451a2d7932cbc",
-      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Account catalog: additive account-scoped cache and optional folder/archive revision fields; existing group/identity/message database versions and wire records remain readable. Per-device encrypted shards preserve offline edits and permanent deletion proofs; both clients require catalog-capable Preview. Existing sync/send recovery remains guarded. Unit and real Linux Electron/PWA convergence plus old-frontend group-store reopening are required before publication; independent exact-head review requested. PR515: additive tagged-event relay query for read-state shards; missing relay responses remain errors. No stored-schema, identity or encryption change. Brutal-delete fix (a delete is final): deleted contacts are blocked on every inbound path via the existing durable deleted-peer row (isContactDeleted, consulted by isBlocked and receive gate 0a); deleted chats are tombstoned FIRST, the tombstone row may carry the deleted eventIds (optional field, capped), and reads purge pre-watermark rows. No schema/version change, no new store or index, no wire change. Switching back to Stable is safe: Stable ignores the extra eventIds field and reads the same watermark and deleted-peer rows (it simply does not block on them). Fast restore (#522): queryLatestEvent/queryTaggedEvents pass optional RawQueryOptions (early settle) through to the pool; new requestOlderHistory passthrough. No stored-format, localStorage key or wire change."
+      "preview": "19fe2003e73322e4c698403886b72c34ada6555f3010b7d08fb2faddb47a6473",
+      "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Account catalog: additive account-scoped cache and optional folder/archive revision fields; existing group/identity/message database versions and wire records remain readable. Per-device encrypted shards preserve offline edits and permanent deletion proofs; both clients require catalog-capable Preview. Existing sync/send recovery remains guarded. Unit and real Linux Electron/PWA convergence plus old-frontend group-store reopening are required before publication; independent exact-head review requested. PR515: additive tagged-event relay query for read-state shards; missing relay responses remain errors. No stored-schema, identity or encryption change. Brutal-delete fix (a delete is final): deleted contacts are blocked on every inbound path via the existing durable deleted-peer row (isContactDeleted, consulted by isBlocked and receive gate 0a); deleted chats are tombstoned FIRST, the tombstone row may carry the deleted eventIds (optional field, capped), and reads purge pre-watermark rows. No schema/version change, no new store or index, no wire change. Switching back to Stable is safe: Stable ignores the extra eventIds field and reads the same watermark and deleted-peer rows (it simply does not block on them). Fast restore (#522): queryLatestEvent/queryTaggedEvents pass optional RawQueryOptions (early settle) through to the pool; new requestOlderHistory passthrough. No stored-format, localStorage key or wire change. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
     },
     "src/lib/phantomchat/phantomchat-device-sync.ts": {
       "stable": "3d01603a916e0dce0c67056e989960c8566639031ea3d64da4c033f50f9c0a1b",
@@ -1274,8 +1274,8 @@
     },
     "src/lib/phantomchat/nostr-relay.ts": {
       "stable": "1622e34428b35f58432d9e458a0bfc26db94b5ebe427270deb94673c255585c0",
-      "preview": "7a84562f2060422a747e5e83356cfd01d356c5a25200576e653b6984c8a56e10",
-      "reason": "Fast restore (#522): getMessagesPaged takes an optional onPage callback, called with each page as it lands (throws are caught). Same REQ filters and event handling; no stored-format or wire change. NIP-42 read recovery: retain active REQ filters and retry an auth-required CLOSED once only after the relay accepts the matching signed AUTH. Pending requests are discarded on identity changes/disconnect and removed on completion/timeouts. No storage, wire format or schema changes; independent exact-head review required. Repeated challenges are answered once per socket; duplicate negative ACKs do not undo a successful authentication. Live REQ re-arm (#535): a live REQ the relay ends on an open socket (non-auth CLOSED, second auth-required, or refused AUTH in either frame order) is re-sent with in-memory backoff (5 s doubling to 5 min, reset on EOSE); unsubscribe/disconnect/identity clear cancel it. In-memory timers and flags only; same REQ filters; no storage, schema or wire-format changes."
+      "preview": "d50167d19a8986607a727b805c30ab09281cf75069e57e16ccf43923e0f5a875",
+      "reason": "Fast restore (#522): getMessagesPaged takes an optional onPage callback, called with each page as it lands (throws are caught). Same REQ filters and event handling; no stored-format or wire change. NIP-42 read recovery: retain active REQ filters and retry an auth-required CLOSED once only after the relay accepts the matching signed AUTH. Pending requests are discarded on identity changes/disconnect and removed on completion/timeouts. No storage, wire format or schema changes; independent exact-head review required. Repeated challenges are answered once per socket; duplicate negative ACKs do not undo a successful authentication. Live REQ re-arm (#535): a live REQ the relay ends on an open socket (non-auth CLOSED, second auth-required, or refused AUTH in either frame order) is re-sent with in-memory backoff (5 s doubling to 5 min, reset on EOSE); unsubscribe/disconnect/identity clear cancel it. In-memory timers and flags only; same REQ filters; no storage, schema or wire-format changes. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
     },
     "pnpm-lock.yaml": {
       "stable": "4290c4157a7005097e5cb7b7cd552710c824f7b2e81e8ffebadd15a5b59471e4",
@@ -1319,8 +1319,8 @@
     },
     "src/lib/phantomchat/openui/wire.ts": {
       "stable": "absent",
-      "preview": "d3933093dea86f0cbdfa8b152c262e0007a2c7a6c0e7a564e4be026786a6f1e3",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only."
+      "preview": "ae76b68b2ec58b62797011c43929e0ef23f3f293121f2c02904fd101c5fe1a8b",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #525 review fix: card fences found with the Markdown parser regex (pure text transform, no stored state); iOS Select text reads visible DOM text only. Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
     },
     "src/lib/serviceWorker/phantomchat-push.ts": {
       "stable": "80b3bae2e566155c01848764bc31f7b920cfa08461eac229f8bdaa0ab5c49d01",
@@ -1356,6 +1356,26 @@
       "stable": "4ff4f643f7778fd759d119ad16778ee4bebedd63e48c59cf7fdc36e0ec41614e",
       "preview": "08b48d8999ae7be9b08821f06d5add8beccf856d8924612a5e3a0d2dabb38191",
       "reason": "Theme-switch freeze fix (#536): DialogsPlaceholder theme/resize handlers redraw via runAnimation() instead of stop/start re-registering rootScope listeners mid-dispatch (infinite loop). Rendering only; no storage, schema or wire-format changes. Independent exact-head compatibility review and explicit production promotion required."
+    },
+    "src/lib/phantomchat/activity/receive.ts": {
+      "stable": "absent",
+      "preview": "b797ac386e90b367964afa79f81fcd2b89f7b5e52b4ef3c40372167db0795932",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+    },
+    "src/lib/phantomchat/activity/store.ts": {
+      "stable": "absent",
+      "preview": "251a3c2b7ede1bc1e1d2bd3821c03e67fbd6abb17072ae2a48539ca2792aff68",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+    },
+    "src/lib/phantomchat/activity/ui.ts": {
+      "stable": "absent",
+      "preview": "9506a587c416abf3d43a370563211b4383e6abf28afa513230fd5c43968a8fab",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+    },
+    "src/lib/phantomchat/activity/wire.ts": {
+      "stable": "absent",
+      "preview": "62a284c81b8fe5b0223e13832c5e3e0d22441301f8907776275d19781bd4504e",
+      "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
     }
   }
 }

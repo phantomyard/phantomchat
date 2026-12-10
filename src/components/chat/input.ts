@@ -16,6 +16,7 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import opusDecodeController from '@lib/opusDecodeController';
 import {canSendToSyncedChat, refreshSessionSyncViews, subscribeSessionSync, setChatSyncStatus} from '@lib/phantomchat/session-sync-state';
 import {mountSessionSyncStatus} from '@lib/phantomchat/session-sync-ui';
+import {mountActivityBubble} from '@lib/phantomchat/activity/ui';
 import {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable, ButtonMenuSync} from '@components/buttonMenu';
 import emoticonsDropdown, {EmoticonsDropdown} from '@components/emoticonsDropdown';
 import PopupForward from '@components/popups/forward';
@@ -431,6 +432,7 @@ export default class ChatInput {
   public paidMessageInterceptor: PaidMessagesInterceptor;
 
   private disposeSyncStatus: () => void;
+  private disposeActivity: () => void;
   private disposeSyncSend: () => void;
 
   private fileInputState: ReturnType<ChatInput['createFileInputState']>;
@@ -489,6 +491,10 @@ export default class ChatInput {
     this.inputContainer.append(this.rowsWrapperWrapper, fakeRowsWrapper, fakeSelectionWrapper);
     this.chatInput.append(this.inputContainer);
     this.disposeSyncStatus = mountSessionSyncStatus(this.chat.container, () => Number(this.chat.peerId));
+    this.disposeActivity = mountActivityBubble(this.chat.container, () => Number(this.chat.peerId), (fn) => {
+      this.chat.addEventListener('setPeer', fn);
+      return () => this.chat.removeEventListener('setPeer', fn);
+    });
 
     if(!this.excludeParts.downButton) {
       this.constructGoDownButton();
@@ -1992,6 +1998,7 @@ export default class ChatInput {
 
   public destroy() {
     this.disposeSyncStatus?.();
+    this.disposeActivity?.();
     this.disposeSyncSend?.();
     // this.chat.log.error('Input destroying');
 

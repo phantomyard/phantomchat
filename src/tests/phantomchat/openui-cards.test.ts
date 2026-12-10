@@ -369,6 +369,6 @@ describe('the capability tag rides inside the encryption only', () => {
   });
 
   it('the tag is the documented one', () => {
-    expect(capsTag()).toEqual(['caps', 'openui:1']);
+    expect(capsTag()).toEqual(['caps', 'openui:1', 'activity:1']);
   });
 });
