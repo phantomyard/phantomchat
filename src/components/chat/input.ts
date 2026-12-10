@@ -491,7 +491,14 @@ export default class ChatInput {
     this.inputContainer.append(this.rowsWrapperWrapper, fakeRowsWrapper, fakeSelectionWrapper);
     this.chatInput.append(this.inputContainer);
     this.disposeSyncStatus = mountSessionSyncStatus(this.chat.container, () => Number(this.chat.peerId));
-    this.disposeActivity = mountActivityBubble(this.chat.container, () => Number(this.chat.peerId), (fn) => {
+    this.disposeActivity = mountActivityBubble({
+      list: () => this.chat.bubbles?.chatInner,
+      isAtBottom: () => !!this.chat.bubbles?.scrollable?.isScrolledToEnd,
+      scrollToBottom: () => {
+        const container = this.chat.bubbles?.scrollable?.container;
+        if(container) container.scrollTop = container.scrollHeight;
+      }
+    }, () => Number(this.chat.peerId), (fn) => {
       this.chat.addEventListener('setPeer', fn);
       return () => this.chat.removeEventListener('setPeer', fn);
     });

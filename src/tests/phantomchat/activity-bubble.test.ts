@@ -4,7 +4,7 @@ import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {finalizeEvent, generateSecretKey, getPublicKey} from 'nostr-tools/pure';
 import {getConversationKey, nip44Encrypt} from '@lib/phantomchat/nostr-crypto';
 import {activitySummary, lineGlyph, parseActivityPayload, NOSTR_KIND_ACTIVITY, type ActivityPayload} from '@lib/phantomchat/activity/wire';
-import {ActivityStore, DONE_VISIBLE_MS, LIVE_STALE_MS} from '@lib/phantomchat/activity/store';
+import {ActivityStore, LIVE_STALE_MS} from '@lib/phantomchat/activity/store';
 import {PhantomChatActivityReceive} from '@lib/phantomchat/activity/receive';
 import {mountActivityBubble} from '@lib/phantomchat/activity/ui';
 
@@ -49,8 +49,10 @@ describe('activity store', () => {
     expect(s.apply(5, 'a', payload({seq: 2}))).toBe(true);
     expect(s.apply(5, 'a', payload({seq: 1}))).toBe(false);
     expect(s.apply(5, 'a', payload({seq: 3, done: true}))).toBe(true);
+    // Done removes the bubble at once (no summary), and stays closed.
+    expect(s.get(5)).toBeUndefined();
     expect(s.apply(5, 'a', payload({seq: 4, done: false}))).toBe(false);
-    expect(s.get(5)!.payload.done).toBe(true);
+    expect(s.get(5)).toBeUndefined();
     // A new turn replaces it.
     expect(s.apply(5, 'a', payload({id: 't2', seq: 1}))).toBe(true);
     expect(s.get(5)!.payload.id).toBe('t2');
@@ -74,16 +76,26 @@ describe('activity store', () => {
     expect(s.apply(5, 'a', payload({id: 't3', seq: 1}), 130)).toBe(true);
   });
 
-  it('expires a silent live turn and a finished summary', () => {
+  it('expires a silent live turn; a finished turn leaves nothing behind', () => {
     let now = 1_000;
     const s = new ActivityStore(() => now);
     s.apply(1, 'a', payload());
     s.apply(2, 'a', payload({done: true}));
-    now += DONE_VISIBLE_MS + 1;
-    expect(s.get(1)).toBeDefined();
     expect(s.get(2)).toBeUndefined();
-    now += LIVE_STALE_MS;
+    now += LIVE_STALE_MS - 1;
+    expect(s.get(1)).toBeDefined();
+    now += 2;
     expect(s.get(1)).toBeUndefined();
+  });
+
+  it('after a turn finishes, a late event from an older unseen turn stays out', () => {
+    const s = new ActivityStore();
+    expect(s.apply(5, 'a', payload({id: 't2', seq: 1}), 110)).toBe(true);
+    expect(s.apply(5, 'a', payload({id: 't2', seq: 2, done: true}), 120)).toBe(true);
+    expect(s.apply(5, 'a', payload({id: 't1', seq: 3}), 105)).toBe(false);
+    expect(s.get(5)).toBeUndefined();
+    // The next real turn still shows.
+    expect(s.apply(5, 'a', payload({id: 't3', seq: 1}), 130)).toBe(true);
   });
 });
 
@@ -138,14 +150,20 @@ describe('activity receive', () => {
 });
 
 describe('activity bubble UI', () => {
-  it('shows the last three lines live, collapses to the summary when done, expands on tap', () => {
+  const mkHost = () => {
+    const list = document.createElement('div');
+    list.className = 'bubbles-inner';
+    list.append(document.createElement('section'));
+    return {list, host: {list: () => list}};
+  };
+
+  it('renders inline as the last row, shows the last three lines, expands on tap, leaves when done', () => {
     vi.useFakeTimers();
     const store = new ActivityStore();
-    const host = document.createElement('div');
+    const {list, host} = mkHost();
     let peer = 1;
     const dispose = mountActivityBubble(host, () => peer, undefined, store);
-    const el = host.querySelector('.phantom-activity') as HTMLElement;
-    expect(el.hidden).toBe(true);
+    expect(list.querySelector('.phantom-activity')).toBeNull();
 
     const lines = [
       {k: 'note' as const, t: 'Checking the pipeline'},
@@ -154,30 +172,61 @@ describe('activity bubble UI', () => {
       {k: 'tool' as const, t: 'Reading app.ts'}
     ];
     store.apply(1, 'a', payload({lines, steps: 3}));
+    const el = list.querySelector('.phantom-activity') as HTMLElement;
     expect(el.hidden).toBe(false);
+    expect(list.lastElementChild).toBe(el);
     const rows = () => [...el.querySelectorAll('.phantom-activity-line')].map((r) => r.textContent);
     expect(rows()).toEqual(['⟳Running a command ×2', '◆Decided: hold prod', '⟳Reading app.ts']);
-
-    store.apply(1, 'a', payload({lines, steps: 3, seq: 2, done: true, ms: 12_000}));
-    expect(el.querySelector('.phantom-activity-head')!.textContent).toBe('▸ 3 steps · 1 decision · 12s');
-    expect(rows()).toEqual([]);
-    (el.querySelector('.phantom-activity-head') as HTMLButtonElement).click();
+    const head = el.querySelector('.phantom-activity-head') as HTMLButtonElement;
+    expect(head.textContent).toBe('Working… ▸ +1');
+    head.click();
     expect(rows()).toHaveLength(4);
+
+    // Done: gone from the list, no summary row left behind.
+    store.apply(1, 'a', payload({lines, steps: 3, seq: 2, done: true, ms: 12_000}));
+    expect(list.querySelector('.phantom-activity')).toBeNull();
 
     // Another chat shows nothing.
     peer = 2;
     store.apply(1, 'a', payload({id: 't9', lines, seq: 1}));
-    expect(el.hidden).toBe(false); // still drawn for chat 1 until a peer change re-renders
     dispose();
-    expect(host.querySelector('.phantom-activity')).toBeNull();
+    expect(list.querySelector('.phantom-activity')).toBeNull();
     vi.useRealTimers();
+  });
+
+  it('stays the last row when the chat appends messages, and follows a chat switch', async() => {
+    const store = new ActivityStore();
+    let list = document.createElement('div');
+    const host = {list: () => list};
+    mountActivityBubble(host, () => 1, undefined, store);
+    store.apply(1, 'a', payload({lines: [{k: 'tool', t: 'Reading app.ts'}]}));
+    list.append(document.createElement('section'));
+    await Promise.resolve();
+    expect(list.lastElementChild?.className).toBe('phantom-activity');
+
+    list = document.createElement('div');
+    store.apply(1, 'a', payload({seq: 2, lines: [{k: 'tool', t: 'Reading b.ts'}]}));
+    expect(list.lastElementChild?.className).toBe('phantom-activity');
+  });
+
+  it('keeps the chat pinned to the bottom only when it already was', () => {
+    const store = new ActivityStore();
+    const {host} = mkHost();
+    let atBottom = true;
+    const scrollToBottom = vi.fn();
+    mountActivityBubble({...host, isAtBottom: () => atBottom, scrollToBottom}, () => 1, undefined, store);
+    store.apply(1, 'a', payload({lines: [{k: 'tool', t: 'a'}]}));
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
+    atBottom = false;
+    store.apply(1, 'a', payload({seq: 2, lines: [{k: 'tool', t: 'b'}]}));
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
   });
 
   it('never interprets line text as HTML', () => {
     const store = new ActivityStore();
-    const host = document.createElement('div');
+    const {list, host} = mkHost();
     mountActivityBubble(host, () => 1, undefined, store);
     store.apply(1, 'a', payload({lines: [{k: 'note', t: '<img src=x onerror=alert(1)>'}]}));
-    expect(host.querySelector('img')).toBeNull();
+    expect(list.querySelector('img')).toBeNull();
   });
 });
