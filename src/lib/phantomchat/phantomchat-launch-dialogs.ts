@@ -39,7 +39,7 @@ import {createSyncRecovery, syncStep} from './session-sync-recovery';
 
 import {registerChatSyncRetry, reconcileSessionGroups, setChatSyncStatus, sessionSyncGeneration, onSessionSyncCleanup, markChatSyncStale} from './session-sync-state';
 import {isGroupPeer} from './group-types';
-import {FOLDER_ID_GROUPS, FOLDER_ID_SESSION} from '@appManagers/constants';
+import {FOLDER_ID_ARCHIVE, FOLDER_ID_GROUPS, FOLDER_ID_SESSION} from '@appManagers/constants';
 import type {ChatCatchUpOutcome} from './chat-api';
 
 const LOG_PREFIX = '[PhantomChatLaunchDialogs]';
@@ -307,6 +307,30 @@ export function isChatDeepLink(hash: string | undefined | null): boolean {
 }
 
 /**
+ * Peer ids of every durably deleted contact. Built from the delete log, not
+ * the live mapping: a normal delete (and contacts-sync) removes the mapping,
+ * so getPubkey(peerId) is null afterwards and a mapping lookup could never
+ * recognise a stale row left by an earlier delete. The pubkey -> peerId hash
+ * is deterministic, so the log alone is enough. A deliberate re-add clears the
+ * log row, so a re-added contact is never in this set.
+ */
+export async function loadDeletedPeerIds(deps: {
+  listDeletedPubkeys(): Promise<string[]>;
+  mapPubkey(pubkey: string): Promise<number>;
+}): Promise<Set<number>> {
+  const ids = new Set<number>();
+  for(const pubkey of await deps.listDeletedPubkeys()) {
+    if(typeof pubkey !== 'string' || !/^[0-9a-f]{64}$/i.test(pubkey)) continue;
+    try {
+      ids.add(Number(await deps.mapPubkey(pubkey)));
+    } catch(err) {
+      console.debug(LOG_PREFIX, 'reconcile: map deleted pubkey failed', (err as Error)?.message);
+    }
+  }
+  return ids;
+}
+
+/**
  * Production wiring. Called once from the onboarding integration after the chat
  * page is mounted and ChatAPI exists.
  */
@@ -407,32 +431,56 @@ export function installLaunchDialogs(opts: {
   // store (restore dropped chats, drop deleted contacts). Never on the ready
   // gate: the list must stay instant. Re-run when a backfill pass completes,
   // since a cold profile's store is still filling at launch.
-  const reconcileOnce = () => reconcileDialogList({
-    getDialogs,
-    listStoredPeerIds: async() => {
-      try {
-        const res = await rootScope.managers.apiManager.invokeApi('messages.getDialogs', {
-          folder_id: 0,
-          offset_date: 0,
-          offset_id: 0,
-          offset_peer: {_: 'inputPeerEmpty'},
-          limit: 0,
-          hash: '0'
-        });
-        return ((res?.dialogs || []) as any[]).map((d) => Number(d?.peerId)).filter((p) => Number.isFinite(p) && p !== 0);
-      } catch(err) {
-        console.debug(LOG_PREFIX, 'reconcile: store read failed', (err as Error)?.message);
-        return null;
-      }
-    },
-    reloadConversation: (peerId) => rootScope.managers.appMessagesManager.reloadConversation(peerId),
-    isDeletedPeer: async(peerId) => {
-      const {getPubkey, isContactDeleted} = await import('./virtual-peers-db');
-      const pubkey = await getPubkey(peerId);
-      return !!pubkey && isContactDeleted(pubkey);
-    },
-    dropDialog: (peerId) => rootScope.managers.dialogsStorage.dropDialogOnDeletion(peerId.toPeerId(false))
-  });
+  // Membership snapshot = every folder a DM can live in. Archive (1) is in it:
+  // messages.getDialogs lists stored DMs whatever their folder, so leaving it
+  // out made every archived DM look "missing" and the reload moved it back
+  // into Chats (the reloaded dialog carries folder_id 0).
+  const getMembershipDialogs = async(): Promise<DialogRef[]> => {
+    const [live, archived] = await Promise.all([
+      getDialogs(),
+      rootScope.managers.dialogsStorage.getFolderDialogs(FOLDER_ID_ARCHIVE)
+    ]);
+    return live.concat((archived || []) as DialogRef[]);
+  };
+  const reconcileOnce = () => {
+    let deletedIds: Promise<Set<number>> | undefined;
+    // One delete-log read per pass. The bridge (the pubkey -> peerId hash) is
+    // only loaded when the log has rows, so a profile with no deletions pays
+    // nothing extra.
+    const getDeletedIds = () => deletedIds ??= (async() => {
+      const {listDeletedPeers} = await import('./virtual-peers-db');
+      const pubkeys = (await listDeletedPeers()).map((r) => r.pubkey);
+      if(!pubkeys.length) return new Set<number>();
+      const {PhantomChatBridge} = await import('./phantomchat-bridge');
+      const bridge = PhantomChatBridge.getInstance();
+      return loadDeletedPeerIds({
+        listDeletedPubkeys: async() => pubkeys,
+        mapPubkey: (pubkey) => bridge.mapPubkeyToPeerId(pubkey)
+      });
+    })();
+    return reconcileDialogList({
+      getDialogs: getMembershipDialogs,
+      listStoredPeerIds: async() => {
+        try {
+          const res = await rootScope.managers.apiManager.invokeApi('messages.getDialogs', {
+            folder_id: 0,
+            offset_date: 0,
+            offset_id: 0,
+            offset_peer: {_: 'inputPeerEmpty'},
+            limit: 0,
+            hash: '0'
+          });
+          return ((res?.dialogs || []) as any[]).map((d) => Number(d?.peerId)).filter((p) => Number.isFinite(p) && p !== 0);
+        } catch(err) {
+          console.debug(LOG_PREFIX, 'reconcile: store read failed', (err as Error)?.message);
+          return null;
+        }
+      },
+      reloadConversation: (peerId) => rootScope.managers.appMessagesManager.reloadConversation(peerId),
+      isDeletedPeer: async(peerId) => (await getDeletedIds()).has(peerId),
+      dropDialog: (peerId) => rootScope.managers.dialogsStorage.dropDialogOnDeletion(peerId.toPeerId(false))
+    });
+  };
   const reconcileAfterPaint = previewsReady.then(() => reconcileOnce(), () => reconcileOnce());
   void reconcileAfterPaint.catch(() => {});
 
