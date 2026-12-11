@@ -83,7 +83,11 @@ async function defaultDeps(): Promise<DeleteContactDeps> {
     bridgeCall: () => (window as any).phantomchatDesktop?.phantombot?.call,
     dropFromContactList: (peerId) => rootScope.managers.appUsersManager.dropP2PContact(peerId as UserId),
     publishContacts: () => schedulePublish('contacts'),
-    dropDialog: (peerId) => rootScope.dispatchEvent('dialog_drop', {peerId: peerId.toPeerId(false)} as any)
+    // A REAL drop: removes the row from memory, folders and the persisted
+    // dialogs store. The bare synthetic 'dialog_drop' only flushed message
+    // storages, so the cached row survived and the deleted chat came back on
+    // the next boot (same bug as groups, #198).
+    dropDialog: (peerId) => { void rootScope.managers.dialogsStorage.dropDialogOnDeletion(peerId.toPeerId(false)); }
   };
 }
 
