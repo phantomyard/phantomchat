@@ -955,3 +955,12 @@ ul.chatlist {
   animation: phantom-activity-spin 1.2s linear infinite;
 }
 @keyframes phantom-activity-spin { to { transform: rotate(360deg); } }
+
+// Fun and Relaxed DAY (no data-ui-theme attribute, no .night): the blue tint
+// clashes with the wallpaper, so the bubble wears the white of an incoming
+// message instead. Night and every other theme keep the tint above.
+html:not([data-ui-theme]):not(.night) .phantom-activity {
+  background: #fff;
+  border-color: transparent;
+  box-shadow: 0 1px 2px 0 rgba(16, 35, 47, .15);
+}
