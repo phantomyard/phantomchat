@@ -95,7 +95,7 @@ describe('chats-vanish reconcile wiring (#542 review)', () => {
     await vpdb.recordDeletedPeer(pubkey, Math.floor(Date.now() / 1000));
     await vpdb.removeMapping(pubkey);
     await vpdb.clearDeletedPeer(pubkey);
-    await vpdb.storeMapping(pubkey, peerId, 'Rene', {deliberateAddAt: Math.floor(Date.now() / 1000)});
+    await vpdb.storeMapping(pubkey, peerId, 'Rene', undefined, {deliberateAddAt: Math.floor(Date.now() / 1000)});
     expect(await vpdb.isContactDeleted(pubkey)).toBe(false);
 
     const {dropDialogOnDeletion, invokeApi} = boot({0: [peerId]}, [peerId]);
