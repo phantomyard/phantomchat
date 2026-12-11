@@ -1211,6 +1211,9 @@ export default class DialogsStorage extends AppManager {
       if(!savedOffsetDate || offsetDate < savedOffsetDate) {
         // if(pos !== -1) {
         if(!ignoreOffsetDate && !this.isDialogsLoaded(folderId)) {
+          // Chats-vanish breadcrumb: this hides a chat from the list (its data
+          // stays). The launch reconcile restores it; the log says when it hit.
+          this.log.warn('saveDialog: dropping dialog older than the loaded window', {peerId, folderId, offsetDate, savedOffsetDate});
           this.dropDialog(peerId, getDialogThreadId(dialog), true);
           return;
         }

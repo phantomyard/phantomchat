@@ -137,6 +137,90 @@ export async function refreshDialogPreviews(deps: RefreshPreviewDeps): Promise<n
   return peerIds.length;
 }
 
+export interface ReconcileDeps {
+  /** Cached dialogs (Chats + Groups + Sessions), as the list shows them. */
+  getDialogs(): Promise<DialogRef[]>;
+  /**
+   * Every chat the local message store holds, read through the virtual
+   * server's messages.getDialogs (deleted contacts already excluded there).
+   * null when the read failed: then nothing is added or removed.
+   */
+  listStoredPeerIds(): Promise<number[] | null>;
+  reloadConversation(peerId: number): Promise<unknown>;
+  /** True when this 1:1 peer is a contact the principal deleted. */
+  isDeletedPeer(peerId: number): Promise<boolean>;
+  /** Remove the row from memory, folders AND the persisted dialogs store. */
+  dropDialog(peerId: number): Promise<unknown>;
+}
+
+export interface ReconcileResult {
+  added: number[];
+  removed: number[];
+}
+
+/**
+ * Chat-list reconcile (chats-vanish fix). Once tweb latches the list as fully
+ * loaded it boots from its persisted copy and never asks for the whole list
+ * again, and the preview refresh above only reloads peers ALREADY in that
+ * copy. So a chat that drops out of the copy stayed hidden until a new message
+ * arrived, and a deleted chat that lingered in it came back on every boot.
+ *
+ * The list still paints instantly from the cache; this runs afterwards in the
+ * background and makes the cache match the store: chats the store has but the
+ * list lacks are loaded back in (same getPeerDialogs path as the preview
+ * refresh), and 1:1 chats with a deleted contact are dropped. Removal is
+ * decided ONLY by the durable delete row, never by absence from the store
+ * read, so a partial or failed read can never hide a chat.
+ */
+export async function reconcileDialogList(deps: ReconcileDeps): Promise<ReconcileResult> {
+  const result: ReconcileResult = {added: [], removed: []};
+  let cached: DialogRef[];
+  let stored: number[] | null;
+  try {
+    [cached, stored] = await Promise.all([deps.getDialogs(), deps.listStoredPeerIds()]);
+  } catch(err) {
+    console.debug(LOG_PREFIX, 'reconcile: read failed', (err as Error)?.message);
+    return result;
+  }
+
+  const cachedIds = new Set((cached || []).map((d) => Number(d?.peerId)).filter((p) => Number.isFinite(p) && p !== 0));
+
+  for(const peerId of cachedIds) {
+    if(peerId <= 0) continue; // groups/sessions have their own teardown path
+    let deleted = false;
+    try {
+      deleted = await deps.isDeletedPeer(peerId);
+    } catch(err) {
+      console.debug(LOG_PREFIX, 'reconcile: delete check failed for', peerId, (err as Error)?.message);
+    }
+    if(!deleted) continue;
+    try {
+      await deps.dropDialog(peerId);
+      result.removed.push(peerId);
+    } catch(err) {
+      console.debug(LOG_PREFIX, 'reconcile: drop failed for', peerId, (err as Error)?.message);
+    }
+  }
+
+  if(stored) {
+    const removed = new Set(result.removed);
+    const missing = [...new Set(stored.map(Number))].filter((p) => Number.isFinite(p) && p !== 0 && !cachedIds.has(p) && !removed.has(p));
+    await Promise.all(missing.map((peerId) =>
+      Promise.resolve()
+      .then(() => deps.reloadConversation(peerId))
+      .then(() => { result.added.push(peerId); })
+      .catch((err) => console.debug(LOG_PREFIX, 'reconcile: reload failed for', peerId, (err as Error)?.message))
+    ));
+  }
+
+  if(result.added.length || result.removed.length) {
+    // Breadcrumb on purpose (not debug): every hit here means the cached list
+    // had drifted from the store, which is the bug we still need a trigger for.
+    console.warn(LOG_PREFIX, 'chat list drifted from the store: restored', result.added.length, 'removed', result.removed.length, {added: result.added, removed: result.removed});
+  }
+  return result;
+}
+
 export interface OpenTopChatDeps {
   getDialogs(): Promise<DialogRef[]>;
   isMobile(): boolean;
@@ -319,11 +403,49 @@ export function installLaunchDialogs(opts: {
   });
   const previewsReady = refreshOnce();
 
+  // Chats-vanish fix: after the cached list has painted, make it match the
+  // store (restore dropped chats, drop deleted contacts). Never on the ready
+  // gate: the list must stay instant. Re-run when a backfill pass completes,
+  // since a cold profile's store is still filling at launch.
+  const reconcileOnce = () => reconcileDialogList({
+    getDialogs,
+    listStoredPeerIds: async() => {
+      try {
+        const res = await rootScope.managers.apiManager.invokeApi('messages.getDialogs', {
+          folder_id: 0,
+          offset_date: 0,
+          offset_id: 0,
+          offset_peer: {_: 'inputPeerEmpty'},
+          limit: 0,
+          hash: '0'
+        });
+        return ((res?.dialogs || []) as any[]).map((d) => Number(d?.peerId)).filter((p) => Number.isFinite(p) && p !== 0);
+      } catch(err) {
+        console.debug(LOG_PREFIX, 'reconcile: store read failed', (err as Error)?.message);
+        return null;
+      }
+    },
+    reloadConversation: (peerId) => rootScope.managers.appMessagesManager.reloadConversation(peerId),
+    isDeletedPeer: async(peerId) => {
+      const {getPubkey, isContactDeleted} = await import('./virtual-peers-db');
+      const pubkey = await getPubkey(peerId);
+      return !!pubkey && isContactDeleted(pubkey);
+    },
+    dropDialog: (peerId) => rootScope.managers.dialogsStorage.dropDialogOnDeletion(peerId.toPeerId(false))
+  });
+  const reconcileAfterPaint = previewsReady.then(() => reconcileOnce(), () => reconcileOnce());
+  void reconcileAfterPaint.catch(() => {});
+
   // Cold-profile convergence: the boot refresh above ran against a store the
   // background backfill hadn't filled yet. Re-run when a backfill pass
   // completes and on the bounded post-install schedule (see the header note).
   wirePreviewRefreshReruns({
-    run: refreshOnce,
+    // Each re-run refreshes previews, then reconciles membership: a backfill
+    // pass can add whole conversations the cached list never had.
+    run: () => reconcileAfterPaint.then(refreshOnce).then(async(n) => {
+      await reconcileOnce();
+      return n;
+    }),
     onBackfillComplete: typeof rootScope.addEventListener === 'function' ?
       (fn) => { rootScope.addEventListener('phantomchat_backfill_complete', fn); } :
       undefined,

@@ -11,7 +11,8 @@ import {
   onChatOpenedCatchUp,
   isChatDeepLink,
   installLaunchDialogs,
-  wirePreviewRefreshReruns
+  wirePreviewRefreshReruns,
+  reconcileDialogList
 } from '@lib/phantomchat/phantomchat-launch-dialogs';
 
 const noSleep = () => Promise.resolve();
@@ -343,5 +344,57 @@ describe('wirePreviewRefreshReruns', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     scheduled[1].fn();
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('reconcileDialogList (chats-vanish)', () => {
+  const base = () => ({
+    getDialogs: vi.fn(async() => [{peerId: 1}, {peerId: 2}, {peerId: -30}]),
+    listStoredPeerIds: vi.fn(async(): Promise<number[] | null> => [1, 2, 3, 4, -30]),
+    reloadConversation: vi.fn().mockResolvedValue(undefined),
+    isDeletedPeer: vi.fn(async(_p: number) => false),
+    dropDialog: vi.fn().mockResolvedValue(undefined)
+  });
+
+  it('loads back chats the store has but the cached list lost', async() => {
+    const d = base();
+    const r = await reconcileDialogList(d);
+    expect(d.reloadConversation.mock.calls.map((c) => c[0]).sort()).toEqual([3, 4]);
+    expect(r.added.sort()).toEqual([3, 4]);
+    expect(d.dropDialog).not.toHaveBeenCalled();
+  });
+
+  it('drops a cached 1:1 chat whose contact was deleted, and never re-adds it', async() => {
+    const d = base();
+    d.isDeletedPeer.mockImplementation(async(p: number) => p === 2);
+    d.listStoredPeerIds.mockResolvedValue([1, 2]);
+    const r = await reconcileDialogList(d);
+    expect(d.dropDialog).toHaveBeenCalledWith(2);
+    expect(r.removed).toEqual([2]);
+    expect(d.reloadConversation).not.toHaveBeenCalled();
+  });
+
+  it('never removes a chat just because the store read lacks it', async() => {
+    const d = base();
+    d.listStoredPeerIds.mockResolvedValue([]);
+    const r = await reconcileDialogList(d);
+    expect(d.dropDialog).not.toHaveBeenCalled();
+    expect(r).toEqual({added: [], removed: []});
+  });
+
+  it('a failed store read adds nothing; group peers are never delete-checked', async() => {
+    const d = base();
+    d.listStoredPeerIds.mockResolvedValue(null);
+    await reconcileDialogList(d);
+    expect(d.reloadConversation).not.toHaveBeenCalled();
+    expect(d.isDeletedPeer.mock.calls.map((c) => c[0])).toEqual([1, 2]);
+  });
+
+  it('one failing reload or delete check does not stop the rest or throw', async() => {
+    const d = base();
+    d.reloadConversation.mockImplementation((p: number) => p === 3 ? Promise.reject(new Error('boom')) : Promise.resolve());
+    d.isDeletedPeer.mockImplementation(async(p: number) => { if(p === 1) throw new Error('db'); return p === 2; });
+    const r = await reconcileDialogList(d);
+    expect(r).toEqual({added: [4], removed: [2]});
   });
 });
