@@ -97,7 +97,13 @@ export async function writeGroupCreateServiceMessage(
   input: GroupCreateServiceInput
 ): Promise<GroupCreateServiceResult> {
   const eventId = chatCreateEventId(input.groupId);
-  const mid = await PhantomChatBridge.getInstance().mapEventIdToMid(eventId, input.timestamp);
+  // Millisecond slot 0: the create row is the first thing in its second. On
+  // the legacy hash slot it outranked, about half the time, a first message
+  // sent in that same second (a session and its opening prompt): the chat
+  // list kept "created the group" as the preview and the chat showed the
+  // create below that message. A group's row is written once (create, first
+  // receive, rebind), so rows already stored keep their mid.
+  const mid = await PhantomChatBridge.getInstance().mapEventIdToMid(eventId, input.timestamp, 0);
 
   const row: StoredMessage = {
     eventId,

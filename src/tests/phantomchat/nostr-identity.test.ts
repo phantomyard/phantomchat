@@ -4,6 +4,7 @@ import {
   importFromMnemonic,
   importFromNsec,
   importFromStored,
+  importStoredAccount,
   validateMnemonic,
   npubEncode,
   nsecEncode,
@@ -175,5 +176,50 @@ describe('importFromStored (reload from key-storage)', () => {
   it('throws when neither seed nor nsec is present', () => {
     expect(() => importFromStored({seed: '', nsec: ''})).toThrow();
     expect(() => importFromStored({})).toThrow();
+  });
+});
+
+describe('importStoredAccount (load without PBKDF2)', () => {
+  const testMnemonic = 'leader monkey parrot ring guide accident before fence cannon height naive bean';
+  const expectedPrivkeyHex = '7f7ff03d123792d6ac594bfa67bf6d0c0ab55b6b1fdb6249303fe861f1ccba9a';
+  const account = importFromMnemonic(testMnemonic);
+  const other = generateNostrIdentity();
+
+  it('boots a generated account from its nsec when it reproduces the account npub', () => {
+    const id = importStoredAccount({seed: testMnemonic, nsec: account.nsec}, account.npub);
+    expect(id.privateKey).toBe(expectedPrivkeyHex);
+    expect(id.publicKey).toBe(account.publicKey);
+    expect(id.npub).toBe(account.npub);
+    expect(id.nsec).toBe(account.nsec);
+    // Same shape as the seed route: the mnemonic is still the stored seed.
+    expect(id.mnemonic).toBe(testMnemonic);
+    expect(id).toEqual(importFromStored({seed: testMnemonic, nsec: account.nsec}));
+  });
+
+  it('takes the seed route when the nsec does not belong to the account', () => {
+    // A record whose nsec disagrees with its own npub: the seed decides, as
+    // importFromStored always did.
+    const id = importStoredAccount({seed: testMnemonic, nsec: other.nsec}, account.npub);
+    expect(id.privateKey).toBe(expectedPrivkeyHex);
+  });
+
+  it('takes the seed route when the nsec is missing or unreadable', () => {
+    expect(importStoredAccount({seed: testMnemonic, nsec: ''}, account.npub).privateKey).toBe(expectedPrivkeyHex);
+    expect(importStoredAccount({seed: testMnemonic, nsec: 'nsec1garbage'}, account.npub).privateKey).toBe(expectedPrivkeyHex);
+    expect(importStoredAccount({seed: testMnemonic}, account.npub).privateKey).toBe(expectedPrivkeyHex);
+  });
+
+  it('takes the seed route when the record has no npub to verify against', () => {
+    expect(importStoredAccount({seed: testMnemonic, nsec: other.nsec}, '').privateKey).toBe(expectedPrivkeyHex);
+  });
+
+  it('boots an nsec-imported account (no seed) like importFromStored', () => {
+    const id = importStoredAccount({seed: '', nsec: account.nsec}, account.npub);
+    expect(id.privateKey).toBe(expectedPrivkeyHex);
+    expect(id.mnemonic).toBe('');
+  });
+
+  it('throws when neither seed nor nsec is present', () => {
+    expect(() => importStoredAccount({seed: '', nsec: ''}, account.npub)).toThrow();
   });
 });

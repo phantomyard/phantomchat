@@ -47,8 +47,12 @@ async function bootstrapContext(browser: any, relay: LocalRelay, label: string, 
 }
 
 async function loadApp(page: any, label: string) {
-  // Vite HMR fails on first headless load — reload pattern required (see CLAUDE.md)
-  await page.goto(APP_URL, {waitUntil: 'load'});
+  // Vite HMR fails on first headless load — reload pattern required (see
+  // docs/ARCHITECTURE.md). Same sequence as the fuzz harness: without the
+  // reload a stalled first load leaves no onboarding button to click.
+  await page.goto(APP_URL, {waitUntil: 'load', timeout: 60000});
+  await page.waitForTimeout(5000);
+  await page.reload({waitUntil: 'load', timeout: 60000});
   await page.waitForTimeout(8000);
   await page.evaluate(() => {
     document.querySelector('vite-plugin-checker-error-overlay')?.remove();

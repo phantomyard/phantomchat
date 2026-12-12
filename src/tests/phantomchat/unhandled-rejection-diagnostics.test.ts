@@ -11,11 +11,14 @@
  *   - installUnhandledRejectionDiagnostics: identical reasons are suppressed
  *     inside the window with a '(+N identical suppressed)' count attached to
  *     the next line.
+ *   - declareCancellationSignal: a declared singleton is neither logged nor
+ *     left for the browser to report; a look-alike error still is.
  */
 
 import '../setup';
 
 import {
+  declareCancellationSignal,
   describeRejectionReason,
   installUnhandledRejectionDiagnostics
 } from '@lib/phantomchat/unhandled-rejection-diagnostics';
@@ -58,7 +61,7 @@ describe('describeRejectionReason', () => {
 
 describe('installUnhandledRejectionDiagnostics', () => {
   let consoleError: ReturnType<typeof vi.spyOn>;
-  let listener: ((event: {reason: unknown}) => void) | undefined;
+  let listener: ((event: {reason: unknown, preventDefault?: () => void}) => void) | undefined;
 
   beforeEach(() => {
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -100,5 +103,40 @@ describe('installUnhandledRejectionDiagnostics', () => {
     dispatch(new Error('other'));
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(String(consoleError.mock.calls[0][1])).toContain('+2 identical suppressed');
+  });
+
+  it('drops a declared cancellation signal and marks its rejection handled', () => {
+    const cancelled = new Error('peer changed');
+    declareCancellationSignal(cancelled);
+    const preventDefault = vi.fn();
+
+    listener?.({reason: cancelled, preventDefault});
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('still reports an undeclared error with the same message', () => {
+    declareCancellationSignal(new Error('peer changed'));
+    const preventDefault = vi.fn();
+
+    listener?.({reason: new Error('peer changed'), preventDefault});
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(String(consoleError.mock.calls[0][1])).toContain('Error: peer changed');
+  });
+
+  it('does not count a cancellation signal towards the identical-reason window', () => {
+    const cancelled = new Error('cancelled');
+    declareCancellationSignal(cancelled);
+    const err = new Error('repeat');
+    dispatch(err);
+    listener?.({reason: cancelled, preventDefault: () => {}});
+    consoleError.mockClear();
+
+    dispatch(err);
+
+    expect(consoleError).not.toHaveBeenCalled();
   });
 });

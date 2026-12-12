@@ -35,6 +35,8 @@ const PHANTOMCHAT_DB_NAMES = [
 const PHANTOMCHAT_LS_KEYS = [
   'phantomchat_identity',
   'phantomchat-relay-config',
+  // Last fetched /relays.json (boot stale-while-revalidate, nostr-relay-pool).
+  'phantomchat-canonical-relays',
   'phantomchat-last-seen-timestamp',
   'phantomchat:read-receipts-enabled',
   'phantomchat-folders-last-published',
