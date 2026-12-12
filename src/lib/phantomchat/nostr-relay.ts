@@ -16,7 +16,7 @@ import {wrapV2, wrapNip17Message, isV2Event} from './nostr-crypto';
 import {getNostrUnwrapClient} from './nostr-unwrap-client';
 import {finalizeEvent, verifyEvent} from 'nostr-tools/pure';
 import {loadEncryptedIdentity, loadBrowserKey, decryptKeys} from './key-storage';
-import {importFromStored} from './nostr-identity';
+import {importStoredAccount} from './nostr-identity';
 // npubEncode comes straight from nostr-tools (not via nostr-identity) so a
 // partial nostr-identity mock in tests cannot break setIdentity().
 import {npubEncode} from 'nostr-tools/nip19';
@@ -452,7 +452,9 @@ export class NostrRelay {
       }
 
       const {seed, nsec} = await decryptKeys(record.iv, record.encryptedKeys, browserKey);
-      const identity = importFromStored({seed, nsec});
+      // Runs on every socket open: the npub-verified nsec route skips the
+      // PBKDF2 seed derivation (see importStoredAccount).
+      const identity = importStoredAccount({seed, nsec}, record.npub);
 
       this.ownId = identity.npub;
 

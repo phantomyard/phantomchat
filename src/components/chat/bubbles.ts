@@ -229,6 +229,7 @@ import {cancelRecoveryWatchdog, startRecoveryWatchdog} from '@lib/phantomchat/ph
 import {isPaintedTempSend, resolveSentTempBubble} from '@lib/phantomchat/optimistic-send-bubble';
 import {createHistorySelfHeal} from '@lib/phantomchat/history-self-heal';
 import {createBubbleDiskReconcile} from '@lib/phantomchat/bubble-disk-reconcile';
+import {declareCancellationSignal} from '@lib/phantomchat/unhandled-rejection-diagnostics';
 
 // TODO: fix new message won't be rendered if an old one is rendering in the moment
 
@@ -284,6 +285,10 @@ const SPONSORED_MESSAGE_ID_OFFSET = 1;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
 const PEER_CHANGED_ERROR = new Error('peer changed');
+// Opening another chat cancels the load in flight with this rejection. It is
+// a signal, not a failure, and most chains it travels up (a row click, the
+// chat opened at launch) are not awaited by anyone.
+declareCancellationSignal(PEER_CHANGED_ERROR);
 
 const DO_NOT_SLICE_VIEWPORT = false;
 const DO_NOT_SLICE_VIEWPORT_ON_RENDER = false;

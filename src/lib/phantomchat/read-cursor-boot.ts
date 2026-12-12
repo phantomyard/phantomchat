@@ -15,24 +15,25 @@
  * IndexedDB request that stays pending around a blocked/broken database
  * without rejecting) is bounded by a timeout and also fails open — an
  * unbounded await here would strand the rest of the mount, since everything
- * wired below this call sits behind it (the 10s ready gate only hides the
+ * wired below this call sits behind it (the ready gate only hides the
  * splash; it cannot resume this function). An IndexedDB failure that breaks
  * the warm also breaks message persistence everywhere else on this path;
  * turning it into a wedged, silent boot would be strictly worse than the
  * worst case here (the pre-#218 over-badge/over-notify on covered backfill).
  *
- * Cap interplay (PR #218 review round 4, robertclawson): the warm cap
- * deliberately MATCHES the ready-gate cap rather than nesting inside it. A
- * never-settling warm therefore fails open at ~the same moment the splash
- * lifts — for up to that first 10s, receive may be off (or, post-fail-open,
- * covered backfill unbadged/unprojected). Accepted for this broken-IndexedDB
- * edge: shrinking the warm cap would fail open during legitimately slow
- * cold-start IDB opens, trading a real common-path regression for a rarer
- * and milder one.
+ * Cap interplay (PR #218 review round 4, robertclawson): the warm cap was
+ * set to the ready-gate cap of the time (10s) rather than nested inside it.
+ * The gate is local-first and shorter now (READY_TIMEOUT_MS, 4s) and the
+ * warm cap deliberately stays where it was: a never-settling warm fails open
+ * some seconds after the splash lifts — until then receive may be off (or,
+ * post-fail-open, covered backfill unbadged/unprojected). Accepted for this
+ * broken-IndexedDB edge: shrinking the warm cap would fail open during
+ * legitimately slow cold-start IDB opens, trading a real common-path
+ * regression for a rarer and milder one.
  */
 import {getMessageStore, type MessageStore} from './message-store';
 
-/** Bound on the boot warm; matches the other boot caps (ready gate, whenSubscribed). */
+/** Bound on the boot warm (see "Cap interplay" above). */
 export const CURSOR_WARM_TIMEOUT_MS = 10_000;
 
 export async function startReceiveAfterCursorWarm(

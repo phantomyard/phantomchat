@@ -463,8 +463,8 @@ function setDocumentLangPackProperties(langPack: LangPackDifference.langPackDiff
   // Boot plumbing is complete — do NOT signal Ready and do NOT dismiss the
   // splash here. The splash stays visible through the heavy init work
   // (loadAllStates, identity decrypt, bridge/relay init, pageIm.mount) and
-  // the chat-list READY GATE (#217 — previews populated + read state synced
-  // across devices). Phase 8/8 'Ready' is emitted inside the identity flow's
+  // the chat-list READY GATE (#217 — the list on screen with its previews,
+  // from local data). Phase 8/8 'Ready' is emitted inside the identity flow's
   // ready-gate callback (phantomchat-onboarding-integration.ts) so the bar is
   // still climbing honestly when the splash lifts — no motionless 100%.
   // (Rebase note: main's bootProgress?.(4, 4, 'Ready') here was the very bug
@@ -820,8 +820,8 @@ function setDocumentLangPackProperties(langPack: LangPackDifference.langPackDiff
       console.timeLog(TIME_LABEL, 'await page.mount()');
 
       // Chat list is mounted — hold the boot splash until it is READY to paint
-      // (#217): previews populated and cross-device read state applied (the
-      // gate is bounded — it resolves on its own timeout if a relay is dead),
+      // (#217): the list on screen with its previews, from local data (the
+      // gate is bounded — it resolves on its own timeout if that never lands),
       // then dismiss.
       await whenChatListReady();
       requestAnimationFrame(() => (window as any).__hideBootSplash?.());

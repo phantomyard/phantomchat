@@ -95,6 +95,32 @@ export function importFromStored(stored: {seed?: string; nsec?: string}): NostrI
 }
 
 /**
+ * Load the stored identity of the account `npub` (the record's own npub).
+ *
+ * The stored material keeps the BIP-39 seed AND the nsec derived from it
+ * (every writer stores the pair together). Re-deriving from the seed costs
+ * PBKDF2 (2048 rounds of HMAC-SHA512) plus a BIP-32 walk, synchronously on the
+ * main thread — at every launch and at every relay socket open, the slowest
+ * single step of a phone's boot. An nsec that reproduces the account's own
+ * npub IS that account's key, so it is used directly; no nsec, or one that
+ * does not match, takes the seed route exactly as importFromStored does.
+ */
+export function importStoredAccount(stored: {seed?: string; nsec?: string}, npub: string): NostrIdentity {
+  const nsec = stored.nsec?.trim();
+  if(nsec && npub) {
+    try {
+      const fromNsec = importFromNsec(nsec);
+      if(fromNsec.npub === npub) {
+        return {...fromNsec, mnemonic: stored.seed?.trim() || ''};
+      }
+    } catch{
+      // Unreadable nsec: the seed route below decides.
+    }
+  }
+  return importFromStored(stored);
+}
+
+/**
  * Encode a hex public key as npub (bech32).
  */
 export function npubEncode(pubkeyHex: string): string {

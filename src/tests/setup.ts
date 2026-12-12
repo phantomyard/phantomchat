@@ -19,15 +19,21 @@ if(!globalScope.crypto) {
 
 // Provide a fake localStorage so tests that exercise localStorage-backed
 // persistence (e.g. getPrivacy/setPrivacy, updateNotifySettings) don't crash
-// in the Node test environment.
+// in the Node test environment. Node 25+ defines a `localStorage` global that
+// is undefined without --localstorage-file, and jsdom does not replace a
+// global that already exists, so this fake is what every test gets there: it
+// has to cover the whole Storage surface the app uses (`length` and `key()`
+// drive the prefix sweeps).
 if(typeof globalScope.localStorage === 'undefined') {
   const store: Record<string, string> = {};
   Object.defineProperty(globalScope, 'localStorage', {
     value: {
       getItem: (key: string) => store[key] ?? null,
-      setItem: (key: string, value: string) => { store[key] = value; },
+      setItem: (key: string, value: string) => { store[key] = String(value); },
       removeItem: (key: string) => { delete store[key]; },
-      clear: () => { for(const k in store) delete store[k]; }
+      clear: () => { for(const k in store) delete store[k]; },
+      key: (index: number) => Object.keys(store)[index] ?? null,
+      get length() { return Object.keys(store).length; }
     },
     configurable: true,
     writable: true

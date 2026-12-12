@@ -12,10 +12,32 @@
  * Identical reasons are rate-limited (one full log per window, with a
  * suppressed count attached to the next line) so a 1/s rejection loop cannot
  * flood the captured log.
+ *
+ * Cancellation signals are not failures: a reason declared with
+ * `declareCancellationSignal` is dropped here, and its rejection is marked
+ * handled so the browser does not report it either.
  */
 
 const IDENTICAL_SUPPRESS_WINDOW_MS = 30_000;
 const STACK_LINES = 4;
+
+const cancellationSignals = new WeakSet<object>();
+
+/**
+ * Declare a singleton that code rejects with to cancel superseded work (the
+ * chat's 'peer changed' when a newer chat is opened mid-load). Such a
+ * rejection travels up whatever promise chain started the work, and most of
+ * those are fire-and-forget (a click handler opening a chat), so it ends up
+ * unhandled by design. Matching is by identity: an unrelated error with the
+ * same message is still reported.
+ */
+export function declareCancellationSignal(reason: object): void {
+  cancellationSignals.add(reason);
+}
+
+function isCancellationSignal(reason: unknown): boolean {
+  return reason !== null && typeof reason === 'object' && cancellationSignals.has(reason);
+}
 
 export function describeRejectionReason(reason: unknown): string {
   if(reason instanceof Error) {
@@ -48,6 +70,11 @@ export function installUnhandledRejectionDiagnostics(): void {
   let suppressed = 0;
 
   (self as any).addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    if(isCancellationSignal(event.reason)) {
+      event.preventDefault();
+      return;
+    }
+
     const text = describeRejectionReason(event.reason);
     const now = Date.now();
 
