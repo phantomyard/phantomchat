@@ -120,6 +120,7 @@ import {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import ArchiveDialog, {archiveDialogTagName} from '@components/archiveDialog';
 import {mountSessionSyncStatus} from '@lib/phantomchat/session-sync-ui';
 import {syncArchiveTileSelection} from '@lib/phantomchat/archive-tile-selection';
+import {whenBootSettled} from '@lib/phantomchat/phantomchat-ready-gate';
 import {createArchiveDialogContextMenu} from '@components/archiveDialogContextMenu';
 import ButtonIcon from '@components/buttonIcon';
 import {attachClickEvent as attachButtonClickEvent} from '@helpers/dom/clickEvent';
@@ -804,9 +805,13 @@ export class AppDialogsManager {
 
     this.chatsContainer.append(bottomPart);
 
-    setTimeout(() => {
+    // Warm the rlottie workers for the first sticker / animated emoji once the
+    // launch has settled (whenBootSettled, bounded): spawning them and
+    // compiling their WebAssembly otherwise lands in the very frames the first
+    // list is built in. Anything animated before then loads them on demand.
+    void whenBootSettled().then(() => {
       lottieLoader.loadLottieWorkers();
-    }, 200);
+    });
 
     PopupElement.MANAGERS = rootScope.managers = managers;
     appDownloadManager.construct(managers);

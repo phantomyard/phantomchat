@@ -273,6 +273,8 @@ describe('device-sync proactive triggers', () => {
 
     await selectChat();
     captured.relayState(3, 3);   // first edge 0 → >0: re-advertise
+    // The digest forced so far lands asynchronously: take the baseline after it.
+    expect(await waitFor(() => pool.publishSelfDigest.mock.calls.length >= 1)).toBe(true);
     await wait(100);
     const afterEdge = pool.publishSelfDigest.mock.calls.length;
 
@@ -333,6 +335,10 @@ describe('device-sync proactive triggers', () => {
     await selectChat();
     expect(await waitFor(() => requests().length > 0)).toBe(true);
     await siblingAnswers();
+    // Chat-open and the sync it scheduled each force a digest. Both must have
+    // landed before the spies are cleared: a late one reads as a publish the
+    // stranger's typing bought.
+    expect(await waitFor(() => pool.publishSelfDigest.mock.calls.length >= 2)).toBe(true);
     pool.publishSyncRequest.mockClear();
     pool.publishSelfDigest.mockClear();
     await wait(PAST_FLOOR_MS);
@@ -469,6 +475,34 @@ describe('device-sync proactive triggers', () => {
     await wait(1_200);
 
     expect(pool.publishSyncRequest).not.toHaveBeenCalled();
+    expect(pool.publishSelfDigest).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('LIFECYCLE — a digest run suspended across a teardown publishes nothing', async() => {
+    const {mod, pool, store, selectChat} = await boot(['m1']);
+    await selectChat();
+    // Let the chat-open digest land first, so the only publish left is ours.
+    expect(await waitFor(() => pool.publishSelfDigest.mock.calls.length > 0)).toBe(true);
+    await wait(100);
+    pool.publishSelfDigest.mockClear();
+
+    // Hold the run inside its store read — where a logout really catches it,
+    // with the conversation already resolved for the old identity.
+    const readDigest = store.getConversationDigest.bind(store);
+    let release: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.spyOn(store, 'getConversationDigest').mockImplementation(async(conv: string) => {
+      const digest = await readDigest(conv);
+      await held;
+      return digest;
+    });
+
+    const run = mod.publishActiveDigest({force: true});
+    expect(await waitFor(() => read.mock.calls.length > 0)).toBe(true);
+    mod.destroyDeviceSync();
+    release();
+    await run;
+
     expect(pool.publishSelfDigest).not.toHaveBeenCalled();
   }, 20_000);
 });

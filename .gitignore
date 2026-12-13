@@ -101,3 +101,6 @@ release/
 
 .release-work/
 dist-stable-candidate/
+
+# Startup benchmark artifacts (seeded profile, results)
+.perf/

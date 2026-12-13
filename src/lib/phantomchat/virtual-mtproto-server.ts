@@ -949,6 +949,14 @@ export class PhantomChatMTProtoServer {
           // Skip self:self conversations — the user is not their own chat.
           if(peerPubkey === this.ownPubkey) continue;
 
+          // A per-peer reload (getPeerDialogs — the boot preview refresh sends
+          // one for every cached dialog) needs only its own peers. Resolve the
+          // peer id first (a pure hash, cached) and skip the rest before any
+          // IndexedDB read: filtering after the reads made every reload batch
+          // re-read every conversation in the store.
+          const peerId = await this.mapper.mapPubkey(peerPubkey);
+          if(onlyPeerIds && !onlyPeerIds.has(peerId)) continue;
+
           // A deleted contact has no chat, ever, until it is re-added.
           if(await isContactDeleted(peerPubkey)) continue;
 
@@ -965,8 +973,6 @@ export class PhantomChatMTProtoServer {
           if(latestMsgs.length === 0) continue;
 
           const latest = latestMsgs.find((m) => !m.eventId.startsWith('contact-init-')) ?? latestMsgs[0];
-          const peerId = await this.mapper.mapPubkey(peerPubkey);
-          if(onlyPeerIds && !onlyPeerIds.has(peerId)) continue;
 
           // Identity-triple contract: `latest.mid` is set at creation and
           // never recomputed. If it's missing, an upstream write path is

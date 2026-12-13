@@ -210,6 +210,8 @@ describe('phantomchat-cleanup — error paths', () => {
     expect(removeItemMock).not.toHaveBeenCalledWith('phantomchat_identity');
     // Other phantomchat keys are removed
     expect(removeItemMock).toHaveBeenCalledWith('phantomchat-relay-config');
+    // ...including the boot copy of /relays.json (local-first startup).
+    expect(removeItemMock).toHaveBeenCalledWith('phantomchat-canonical-relays');
     // The voice-meta decode cache key is registered in centralized cleanup —
     // logout must not leave decoded voice metadata from the previous data
     // set on disk (Kai's review blocker on #178).
