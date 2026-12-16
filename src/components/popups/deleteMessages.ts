@@ -43,6 +43,9 @@ export default class PopupDeleteMessages {
     });
 
     const isMegagroup = await managers.appPeersManager.isMegagroup(peerId).catch(() => false);
+    // A PhantomChat direct chat (person or phantom). Its delete runs in VMT,
+    // which sends the gift-wrapped delete-notification when `revoke` is set.
+    const isP2PDirect = Number(peerId) >= 1e15;
     if(isMegagroup && !messages.some((message) => message?.pFlags?.out)) {
       const participants = await managers.appProfileManager.getParticipants({
         id: peerId.toChatId(),
@@ -77,7 +80,11 @@ export default class PopupDeleteMessages {
         import('@lib/phantomchat/virtual-mtproto-server').then(async() => {
           const server = (window as any).__phantomchatMTProtoServer;
           if(server) {
-            await server.handleMethod('messages.deleteMessages', {id: mids});
+            // "Also delete for <peer>" (or a forced revoke) must reach VMT, or
+            // the peer never learns of the delete. Groups have no delete
+            // protocol yet, so a group delete stays on this device.
+            const needRevoke = isP2PDirect && (!!checked?.size || !!revoke);
+            await server.handleMethod('messages.deleteMessages', needRevoke ? {id: mids, revoke: true} : {id: mids});
           }
           // Remove from mirrors
           const {MOUNT_CLASS_TO} = await import('@config/debug');
@@ -123,14 +130,17 @@ export default class PopupDeleteMessages {
 
     if(isMegagroup) {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessageMega' : 'AreYouSureDeleteFewMessagesMega';
-    } else if(isBot) {
+    } else if(isBot && !isP2PDirect) {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessageBot' : 'AreYouSureDeleteFewMessagesBot';
     } else {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessage' : 'AreYouSureDeleteFewMessages';
     }
 
     let canRevoke: number[] = mids.slice();
-    if(peerId === rootScope.myId || type === ChatType.Scheduled || isBot) {
+    // A Telegram bot cannot delete for both sides; a PhantomChat phantom can
+    // (phantombot redacts the message from its memory), so it gets the
+    // "Also delete for <phantom>" checkbox like a person does.
+    if(peerId === rootScope.myId || type === ChatType.Scheduled || (isBot && !isP2PDirect)) {
 
     } else if(peerId.isUser()) {
       canRevoke = canRevoke.filter((mid, idx) => {
@@ -147,7 +157,10 @@ export default class PopupDeleteMessages {
       if(canRevoke.length === mids.length) {
         checkboxes.push({
           text: 'DeleteMessagesOptionAlso',
-          textArgs: [peerTitleElement]
+          textArgs: [peerTitleElement],
+          // To a phantom, delete for both by default: a deleted message (a
+          // pasted token) should leave the phantom's memory too.
+          ...(isBot && isP2PDirect ? {checked: true} : {})
         });
       } else {
         description = isSingleMessage ? 'AreYouSureDeleteSingleMessageOnlyMe' : 'AreYouSureDeleteFewMessagesOnlyMe';
