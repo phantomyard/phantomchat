@@ -14,8 +14,14 @@
  *
  * Phantombot stores the value in the persona vault and replies with the name
  * only (phantombot invariant 95). An older phantombot drops the envelope, so
- * the secret never becomes a turn there either. Every device that reads the
- * envelope (our own other devices get the self-copy) shows the placeholder.
+ * the secret never becomes a turn there either.
+ *
+ * No self copy: the send publishes the recipient gift-wrap only
+ * (`noSelfCopy`), so the user's other devices never receive the value. An
+ * older app there would store and show an unknown envelope as text. Those
+ * devices see nothing for this send. A device that still reads such an
+ * envelope (a push, or a copy from an earlier build) shows only the
+ * placeholder (`vaultSecretPlaceholderForWire`).
  */
 
 export const VAULT_SECRET_TYPE = 'vault-secret';

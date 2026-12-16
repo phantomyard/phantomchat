@@ -818,7 +818,8 @@ export class ChatAPI {
     return this.sendMessage('vault-secret', vaultSecretContent(name, value), {
       ...opts,
       storedContent: vaultSecretPlaceholder(name),
-      noOfflineQueue: true
+      noOfflineQueue: true,
+      noSelfCopy: true
     });
   }
 
@@ -932,6 +933,10 @@ export class ChatAPI {
       // Never hand the payload to the offline queue (it persists to IndexedDB).
       // Set for a vault secret: an unsent secret fails instead of resting on disk.
       noOfflineQueue?: boolean;
+      // Publish the recipient wrap only, no copy for our own other devices.
+      // Set for a vault secret: an older app on another device would store and
+      // show the unknown envelope (and so the value) as text.
+      noSelfCopy?: boolean;
     }
   ): Promise<string> {
     // The text this device keeps. Equal to `content` except for a vault secret.
@@ -1089,7 +1094,7 @@ export class ChatAPI {
     // relay path below exactly as before.
     let directAcked = false;
     let directRumor: {rumor: NonNullable<PublishResult['rumor']>; rumorId: string} | undefined;
-    const direct = await this.sendDirectFirst(peerOwnId, wirePayload, messageId, opts?.replyTo, opts?.onPublishedRumorId);
+    const direct = await this.sendDirectFirst(peerOwnId, wirePayload, messageId, opts?.replyTo, opts?.onPublishedRumorId, !opts?.noSelfCopy);
 
     if(direct) {
       publishedRumorId = direct.rumorId;
@@ -1099,7 +1104,9 @@ export class ChatAPI {
       directRumor = {rumor: direct.rumor, rumorId: direct.rumorId};
     } else if(this.relayPool.isConnected()) {
       try {
-        const result: PublishResult = await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo);
+        const result: PublishResult = opts?.noSelfCopy ?
+          await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo, {selfCopy: false}) :
+          await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo);
         publishedRumorId = result.rumorId;
         if(publishedRumorId) {
           opts?.onPublishedRumorId?.(publishedRumorId);
@@ -1531,7 +1538,8 @@ export class ChatAPI {
     wirePayload: string,
     messageId: string,
     replyTo: {eventId: string; relayUrl?: string} | undefined,
-    onPublishedRumorId: ((rumorId: string) => void) | undefined
+    onPublishedRumorId: ((rumorId: string) => void) | undefined,
+    selfCopy: boolean = true
   ): Promise<null | {rumorId: string; rumor: NonNullable<PublishResult['rumor']>; relayHandedOff: boolean; acked: boolean}> {
     const selector = this.transportSelector;
     const pool = this.relayPool as NostrRelayPool & Partial<Pick<NostrRelayPool, 'wrapForSend' | 'publishWraps'>>;
@@ -1546,7 +1554,9 @@ export class ChatAPI {
       this.log.warn('[ChatAPI] direct-first wrap failed, using relay path:', err?.message);
       return null;
     }
-    const {wraps, rumorId, rumor} = built;
+    const {rumorId, rumor} = built;
+    // wraps[0] is the recipient copy, wraps[1] the self copy.
+    const wraps = selfCopy ? built.wraps : built.wraps.slice(0, 1);
     onPublishedRumorId?.(rumorId);
 
     // Arm receipt matching on the rumor id BEFORE anything can acknowledge it.
