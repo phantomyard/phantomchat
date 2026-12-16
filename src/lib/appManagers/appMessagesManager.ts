@@ -9,6 +9,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import {parseSecretCommand, vaultSecretPlaceholder} from '@lib/phantomchat/vault-secret';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import type {ApiFileManager} from '@appManagers/apiFileManager';
 import type {MediaSize} from '@helpers/mediaSize';
@@ -1360,8 +1361,19 @@ export class AppMessagesManager extends AppManager {
 
     peerId = this.appPeersManager.getPeerMigratedTo(peerId) || peerId;
 
+    // `/secret NAME value` in a PhantomChat DM goes to the peer's vault
+    // (@lib/phantomchat/vault-secret). Take it off here, BEFORE Markdown
+    // parsing can change the value, and keep only the placeholder as the text.
+    let vaultSecret: {name: string, value: string} | undefined;
+    if(Number(peerId) >= 1e15 && !options.viaBotId && !options.webPage) {
+      vaultSecret = parseSecretCommand(text) ?? undefined;
+      if(vaultSecret) text = vaultSecretPlaceholder(vaultSecret.name);
+    }
+
     let entities = options.entities;
-    if(!options.viaBotId) {
+    if(vaultSecret) {
+      entities = [];
+    } else if(!options.viaBotId) {
       [text, entities] = parseMarkdown(text, entities);
     }
 
@@ -1427,7 +1439,9 @@ export class AppMessagesManager extends AppManager {
           effect: options.effect,
           allow_paid_stars: paidStars,
           suggested_post: message.suggested_post,
-          media
+          media,
+          // Read by VMT only (P2P DMs never reach MTProto serialization).
+          ...(vaultSecret ? {phantomchat_vault_secret: vaultSecret} : {})
         };
 
         const mergedOptions: MessagesSendMessage | MessagesSendMedia = {
@@ -1489,6 +1503,15 @@ export class AppMessagesManager extends AppManager {
             this.deleteMessageFromStorage(storage, tempId);
             message.id = phantomchatMid;
             message.mid = phantomchatMid;
+          }
+
+          // A `/secret NAME value` sent to a phantom's vault: VMT returns the
+          // placeholder it stored, so the Worker's copy (and the mirror and
+          // the dialog preview built from it) never keeps the value.
+          const phantomchatText = (updates as any).phantomchatText;
+          if(typeof phantomchatText === 'string') {
+            message.message = phantomchatText;
+            message.entities = [];
           }
 
           delete message.pFlags.is_outgoing;

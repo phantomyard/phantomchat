@@ -565,6 +565,55 @@ describe('ChatAPI', () => {
     });
   });
 
+  describe('sendVaultSecret()', () => {
+    const VALUE = 'ghp_neverOnThisDevice_0000';
+
+    test('publishes a vault-secret envelope and keeps only the placeholder locally', async() => {
+      messageStoreMocks.saveMessage.mockClear();
+      (bridgeMocks as any).mapEventIdToMid = vi.fn().mockResolvedValue(424243);
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+
+      await chatApi.sendVaultSecret('GITHUB_TOKEN', VALUE, {messageId: 'chat-secret-1', twebPeerId: 777, timestampSec: 1000});
+
+      expect(mockPool.publishCalls).toHaveLength(1);
+      const wire = JSON.parse(mockPool.publishCalls[0].plaintext);
+      expect(wire.type).toBe('vault-secret');
+      expect(JSON.parse(wire.content)).toEqual({name: 'GITHUB_TOKEN', value: VALUE});
+
+      const history = chatApi.getHistory();
+      expect(history[0].content).toBe('[secret GITHUB_TOKEN sent to the vault]');
+      const saved = messageStoreMocks.saveMessage.mock.calls.map((c) => c[0]);
+      expect(saved.length).toBeGreaterThan(0);
+      expect(JSON.stringify(saved)).not.toContain(VALUE);
+      expect(saved[0].type).toBe('text');
+      expect(saved[0].content).toBe('[secret GITHUB_TOKEN sent to the vault]');
+      delete (bridgeMocks as any).mapEventIdToMid;
+    });
+
+    test('never hands the secret to the offline queue', async() => {
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+      mockPool.simulateDisconnect();
+
+      await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-2'});
+
+      expect(mockQueue.queueCallCount).toBe(0);
+      expect(JSON.stringify(mockQueue.queuedMessages)).not.toContain(VALUE);
+      expect(chatApi.getHistory()[0].status).toBe('failed');
+    });
+
+    test('does not queue when every relay rejects it either', async() => {
+      mockPool.simulateConnect();
+      mockPool.publishResult = {successes: [], failures: [{url: 'wss://relay.test', error: 'fail'}]};
+      await chatApi.connect(PEER_ID);
+
+      await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-3'});
+
+      expect(mockQueue.queueCallCount).toBe(0);
+    });
+  });
+
   describe('sendFileMessage()', () => {
     test('sends image file - returns messageId with type image', async() => {
       mockPool.simulateConnect();
