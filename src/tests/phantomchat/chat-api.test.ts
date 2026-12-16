@@ -83,7 +83,7 @@ class MockRelayPool {
   private _publicKey = 'mock-pubkey-abc123';
   private _relays: RelayConfig[] = [];
 
-  publishCalls: Array<{recipientPubkey: string; plaintext: string}> = [];
+  publishCalls: Array<{recipientPubkey: string; plaintext: string; opts?: {selfCopy?: boolean}}> = [];
   publishResult: PublishResult = {successes: ['event-1'], failures: []};
 
   initializeCallCount = 0;
@@ -156,8 +156,8 @@ class MockRelayPool {
     this._connectedCount = 0;
   }
 
-  async publish(recipientPubkey: string, plaintext: string): Promise<PublishResult> {
-    this.publishCalls.push({recipientPubkey, plaintext});
+  async publish(recipientPubkey: string, plaintext: string, _replyTo?: unknown, opts?: {selfCopy?: boolean}): Promise<PublishResult> {
+    this.publishCalls.push({recipientPubkey, plaintext, ...(opts ? {opts} : {})});
     return this.publishResult;
   }
 
@@ -580,6 +580,8 @@ describe('ChatAPI', () => {
       const wire = JSON.parse(mockPool.publishCalls[0].plaintext);
       expect(wire.type).toBe('vault-secret');
       expect(JSON.parse(wire.content)).toEqual({name: 'GITHUB_TOKEN', value: VALUE});
+      // No self copy: an older app on another own device would show the value.
+      expect(mockPool.publishCalls[0].opts).toEqual({selfCopy: false});
 
       const history = chatApi.getHistory();
       expect(history[0].content).toBe('[secret GITHUB_TOKEN sent to the vault]');
@@ -601,6 +603,15 @@ describe('ChatAPI', () => {
       expect(mockQueue.queueCallCount).toBe(0);
       expect(JSON.stringify(mockQueue.queuedMessages)).not.toContain(VALUE);
       expect(chatApi.getHistory()[0].status).toBe('failed');
+    });
+
+    test('an ordinary text send keeps its self copy', async() => {
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+
+      await chatApi.sendText('hello', {messageId: 'chat-plain-1'});
+
+      expect(mockPool.publishCalls.at(-1)?.opts).toBeUndefined();
     });
 
     test('does not queue when every relay rejects it either', async() => {
@@ -1354,6 +1365,15 @@ describe('ChatAPI', () => {
 
     afterEach(() => {
       api?.destroy();
+    });
+
+    test('a vault secret sends only the recipient wrap, over P2P and to the relays', async() => {
+      build({live: true, acked: true, relaysUp: true});
+
+      await api.sendVaultSecret('K', 'v', {messageId: 'app-secret'});
+
+      expect(selector.tryDeliver).toHaveBeenCalledWith(PEER_ID, [RECIPIENT_WRAP]);
+      expect(pool.publishWraps).toHaveBeenCalledWith([RECIPIENT_WRAP]);
     });
 
     test('direct-success: the wrap goes over P2P BEFORE the relay fan-out, and the ack marks it delivered', async() => {
