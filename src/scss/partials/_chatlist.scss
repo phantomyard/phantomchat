@@ -964,3 +964,35 @@ html:not([data-ui-theme]):not(.night) .phantom-activity {
   border-color: transparent;
   box-shadow: 0 1px 2px 0 rgba(16, 35, 47, .15);
 }
+
+// Update pill on a Contacts or chat list row for a phantom behind its phantombot release
+// ring (components/chat/phantomUpdatePill.ts). Same blue pill as the chat
+// header, sized to sit at the end of the row's subtitle line.
+.phantom-update-pill.is-in-list {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--primary-color);
+  color: #fff;
+  font-size: .75rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1.125rem;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    filter: brightness(1.08);
+  }
+
+  &.hide {
+    display: none;
+  }
+
+  // The selected row is already primary-coloured: invert so the pill shows.
+  .chatlist-chat.active & {
+    background-color: #fff;
+    color: var(--primary-color);
+  }
+}

@@ -77,13 +77,15 @@ export function saveCachedPeerProfile(pubkey: string, cached: CachedPeerProfile)
  * entirely. This is what keeps the dialog list's per-row getFullUser storm
  * from exhausting the browser's socket pool.
  */
-export function refreshPeerProfileFromRelays(pubkey: string, peerId: PeerId): Promise<void> {
+export function refreshPeerProfileFromRelays(pubkey: string, peerId: PeerId, opts?: {force?: boolean}): Promise<void> {
   const existing = inFlightRefresh.get(pubkey);
   if(existing) return existing;
 
   const now = Date.now();
   const last = lastRefreshAttempt.get(pubkey);
-  if(last !== undefined && now - last < REFRESH_COOLDOWN_MS) {
+  // `force` skips the cooldown for one deliberate re-read (the Update pill
+  // checking whether a phantom came back on its new version); never per row.
+  if(!opts?.force && last !== undefined && now - last < REFRESH_COOLDOWN_MS) {
     return Promise.resolve();
   }
   lastRefreshAttempt.set(pubkey, now);
