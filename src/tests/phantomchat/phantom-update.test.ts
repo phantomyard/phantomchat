@@ -76,8 +76,11 @@ describe('shouldShowUpdatePill', () => {
     expect(shouldShowUpdatePill(input({profile: withBlock({version: '1.1.545', channel: 'preview', principals: [ME_TAG]})}))).toBe(false);
   });
 
-  it('treats a bot profile with no phantombot block as out of date', () => {
-    expect(shouldShowUpdatePill(input({profile: {name: 'Old', bot: true} as any}))).toBe(true);
+  it('hides for a bot with no phantombot block (PhantomOps agent, other bots, pre-#849)', () => {
+    // The exact kind-0 a PhantomOps agent publishes (backend/phantomchat/gateway.py).
+    const pops = {name: 'Rene', display_name: 'Rene', bot: true, about: 'PhantomOps agent'} as any;
+    expect(shouldShowUpdatePill(input({profile: pops}))).toBe(false);
+    expect(shouldShowUpdatePill(input({profile: {name: 'Old', bot: true} as any}))).toBe(false);
   });
 
   it('hides for someone else\'s phantom', () => {
