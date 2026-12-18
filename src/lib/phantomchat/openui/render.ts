@@ -24,7 +24,7 @@ import {CardActionTooLargeError, isActionShortened, readableLabel, type CardActi
 export type CardContext = {
   /** Send the action back to the phantom as the person's next message. */
   onAction: (payload: CardActionPayload, readable: string) => void | Promise<void>;
-  /** Ask before opening a link. Defaults to window.confirm. */
+  /** Ask before opening a link. The app passes its own popup (confirmLink.ts); window.confirm is only the bare default. */
   confirmOpen?: (host: string) => boolean | Promise<boolean>;
   /** Open a confirmed link. Defaults to window.open(…, noopener). */
   openUrl?: (url: string) => void;
