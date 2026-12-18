@@ -1,6 +1,7 @@
 /*
- * PhantomChat.chat — the chat header's Update pill for a phantom that is behind
- * its phantombot release ring. Decision logic: lib/phantomchat/phantom-update.ts.
+ * PhantomChat.chat — the Update pill for a phantom that is behind its
+ * phantombot release ring, in the chat header and on Contacts rows. Decision
+ * logic: lib/phantomchat/phantom-update.ts.
  */
 
 import rootScope from '@lib/rootScope';
@@ -31,23 +32,52 @@ export default class PhantomUpdatePill {
   private generation = 0;
   private timers: number[] = [];
 
+  /**
+   * `inList`: the pill sits inside a dialog-list row. The row opens on
+   * mousedown, so the pill swallows mousedown too, and the caller routes
+   * profile updates through `onProfileUpdated` (one listener for the whole
+   * list instead of one per row).
+   */
   constructor(
     listenerSetter: ListenerSetter,
-    private send: (peerId: PeerId, text: string) => void
+    private send: (peerId: PeerId, text: string) => void,
+    options: {inList?: boolean} = {}
   ) {
     const el = this.element = document.createElement('button');
     el.type = 'button';
     el.classList.add('phantom-update-pill', 'hide');
+    if(options.inList) {
+      el.classList.add('is-in-list');
+      // Element-local listeners: they go with the row, nothing piles up in
+      // the tab's ListenerSetter across list rebuilds.
+      el.addEventListener('mousedown', (e) => e.stopPropagation());
+    }
     el.append(i18n('PhantomUpdate.Pill'));
     el.title = i18n('PhantomUpdate.Title').textContent || '';
     attachClickEvent(el, (e) => {
       e.stopPropagation();
       this.press();
-    }, {listenerSetter});
+    }, {listenerSetter: options.inList ? undefined : listenerSetter});
 
-    listenerSetter.add(rootScope)('phantomchat_peer_profile_updated', ({pubkey}) => {
-      if(pubkey && pubkey === this.pubkey) void this.refresh();
-    });
+    if(!options.inList) {
+      listenerSetter.add(rootScope)('phantomchat_peer_profile_updated', ({pubkey}) => {
+        this.onProfileUpdated(pubkey);
+      });
+    }
+  }
+
+  public get currentPubkey(): string | null {
+    return this.pubkey;
+  }
+
+  public onProfileUpdated(pubkey: string | undefined): void {
+    if(pubkey && pubkey === this.pubkey) void this.refresh();
+  }
+
+  /** Stop the post-/update re-reads (the row or header went away). */
+  public destroy(): void {
+    ++this.generation;
+    this.clearTimers();
   }
 
   public async setPeerId(peerId: PeerId): Promise<void> {

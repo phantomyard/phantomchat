@@ -23,6 +23,7 @@ import {i18n} from '@lib/langPack';
 import {isP2PPeerId} from '@lib/phantomchat/bridge-invariants';
 import {resolvePickPeerHook} from '@lib/phantomchat/session-pick-hook';
 import {createContactsEmpty} from '@lib/phantomchat/contacts-empty';
+import PhantomUpdatePill from '@components/chat/phantomUpdatePill';
 
 // TODO: поиск по людям глобальный, если не нашло в контактах никого
 
@@ -47,6 +48,9 @@ export default class AppContactsTab extends SliderSuperTab {
    * `open()`, and let `onClose` drop it.
    */
   private onPickPeer?: (peerId: PeerId) => void;
+
+  /** Update pills on the current list's rows (phantoms behind their ring). */
+  private updatePills = new Map<PeerId, PhantomUpdatePill>();
 
   public setPickPeerHook(hook?: (peerId: PeerId) => void) {
     this.onPickPeer = hook;
@@ -89,8 +93,13 @@ export default class AppContactsTab extends SliderSuperTab {
         if(isContact) this.openContacts();
         return;
       }
-      if(isContact) this.sortedUserList.add(peerId);
-      else this.sortedUserList.delete(peerId);
+      if(isContact) this.addRow(this.sortedUserList, peerId);
+      else this.deleteRow(peerId);
+    });
+
+    // One listener for every row's Update pill, not one per row.
+    this.listenerSetter.add(rootScope)('phantomchat_peer_profile_updated', ({pubkey}) => {
+      this.updatePills.forEach((pill) => pill.onProfileUpdated(pubkey));
     });
 
     this.title.replaceWith(this.inputSearch.container);
@@ -106,7 +115,39 @@ export default class AppContactsTab extends SliderSuperTab {
     // appUsersManager.getContacts();
   }
 
+  private clearUpdatePills() {
+    this.updatePills.forEach((pill) => pill.destroy());
+    this.updatePills.clear();
+  }
+
+  /**
+   * Add a contact row, then give a phantom's row the Update pill (the same
+   * check as the chat header; the pill stays hidden for humans, groups,
+   * other people's phantoms and phantoms that are current). Not in pick mode:
+   * there a row only answers "which contact".
+   */
+  private addRow(sortedUserList: SortedUserList, peerId: PeerId) {
+    void sortedUserList.add(peerId).then(() => {
+      if(this.onPickPeer || sortedUserList !== this.sortedUserList) return;
+      const row = sortedUserList.get(peerId);
+      if(!row?.dom || this.updatePills.has(peerId)) return;
+      const pill = new PhantomUpdatePill(this.listenerSetter, (id, text) => {
+        void this.managers.appMessagesManager.sendText({peerId: id, text});
+      }, {inList: true});
+      row.dom.subtitleEl.append(pill.element);
+      this.updatePills.set(peerId, pill);
+      void pill.setPeerId(peerId);
+    }).catch(() => {});
+  }
+
+  private deleteRow(peerId: PeerId) {
+    this.updatePills.get(peerId)?.destroy();
+    this.updatePills.delete(peerId);
+    this.sortedUserList?.delete(peerId);
+  }
+
   protected createList() {
+    this.clearUpdatePills();
     const sortedUserList = new SortedUserList({
       managers: this.managers,
       middleware: this.middlewareHelper.get()
@@ -207,7 +248,7 @@ export default class AppContactsTab extends SliderSuperTab {
         await rootScope.managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: true});
       }
 
-      this.sortedUserList?.delete(peerId);
+      this.deleteRow(peerId);
       toast(i18n('Contact.Delete.Success'));
     } catch(err) {
       console.error('[PhantomChat.chat] failed to delete contact:', err);
@@ -219,6 +260,7 @@ export default class AppContactsTab extends SliderSuperTab {
     // Pick mode never survives its own open -- see setPickPeerHook.
     this.onPickPeer = undefined;
     this.middlewareHelperLoad.clean();
+    this.clearUpdatePills();
     /* // need to clear, and left 1 page for smooth slide
     let pageCount = appPhotosManager.windowH / 56 * 1.25 | 0;
     (Array.from(this.list.children) as HTMLElement[]).slice(pageCount).forEach((el) => el.remove()); */
@@ -275,7 +317,7 @@ export default class AppContactsTab extends SliderSuperTab {
       const arr = contacts.splice(0, pageCount); // надо splice!
 
       arr.forEach((peerId) => {
-        sortedUserList.add(peerId);
+        this.addRow(sortedUserList, peerId);
       });
 
       if(!contacts.length) {
