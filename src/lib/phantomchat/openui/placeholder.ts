@@ -16,9 +16,10 @@ export function buildCardPlaceholder(source: string, opts: {forwarded?: boolean}
   pre.textContent = source;
   wrapper.append(pre);
 
-  void Promise.all([import('./render'), import('./actions')]).then(([{renderCard, FORWARDED_NOTE}, {sendCardAction}]) => {
+  void Promise.all([import('./render'), import('./actions'), import('./confirmLink')]).then(([{renderCard, FORWARDED_NOTE}, {sendCardAction}, {confirmLinkOpen}]) => {
     const card = renderCard(source, {
       onAction: (payload: CardActionPayload, readable: string) => sendCardAction(wrapper, payload, readable),
+      confirmOpen: confirmLinkOpen,
       ...(opts.forwarded ? {inert: FORWARDED_NOTE} : {})
     });
     if(card) {
