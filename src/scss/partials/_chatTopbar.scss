@@ -228,6 +228,30 @@ body.is-right-column-shown {
 		align-items: center;
 		flex: 0 0 auto;
 
+		// Update pill for a phantom behind its release ring (phantomUpdatePill.ts).
+		.phantom-update-pill {
+			flex: 0 0 auto;
+			margin-inline-end: .5rem;
+			padding: .25rem .75rem;
+			border: 0;
+			border-radius: 999px;
+			background-color: var(--primary-color);
+			color: #fff;
+			font-size: .875rem;
+			font-weight: var(--font-weight-bold);
+			line-height: 1.25rem;
+			cursor: pointer;
+			white-space: nowrap;
+
+			&:hover {
+				filter: brightness(1.08);
+			}
+
+			&.hide {
+				display: none;
+			}
+		}
+
 		/* position: absolute;
     right: 0px;
     padding-right: inherit; */

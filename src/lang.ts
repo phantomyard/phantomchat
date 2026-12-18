@@ -4627,7 +4627,12 @@ const lang = {
   // #498: neutral placeholder shown where a paused turn's gate-control text
   // would otherwise render (see lib/phantomchat/gate-envelope.ts).
   'Chat.Gate.ApprovalPaused': 'Waiting for the operator to approve this action.',
-  'Chat.Gate.SecretPaused': 'Waiting for the operator to provide a required secret.'
+  'Chat.Gate.SecretPaused': 'Waiting for the operator to provide a required secret.',
+
+  // Chat header pill for a phantom behind its phantombot release ring
+  // (lib/phantomchat/phantom-update.ts).
+  'PhantomUpdate.Pill': 'Update',
+  'PhantomUpdate.Title': 'A newer phantombot is out. Tap to send /update.'
 };
 
 export default lang;

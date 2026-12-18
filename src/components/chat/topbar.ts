@@ -40,7 +40,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import groupCallsController from '@lib/calls/groupCallsController';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {makeMediaSize} from '@helpers/mediaSize';
-import {FOLDER_ID_ALL} from '@appManagers/constants';
+import {FOLDER_ID_ALL, NULL_PEER_ID} from '@appManagers/constants';
 import {shouldShowTopbarAvatar} from '@lib/phantomchat/topbar-avatar';
 import formatNumber from '@helpers/number/formatNumber';
 import PopupElement from '@components/popups';
@@ -83,6 +83,7 @@ import Icon from '@components/icon';
 import {getDefaultOptions} from '@components/sidebarLeft/tabs/autoDeleteMessages/options';
 import {createAutoDeleteIcon} from '@components/chat/utils';
 import {isGroupPeer} from '@lib/phantomchat/group-types';
+import PhantomUpdatePill from '@components/chat/phantomUpdatePill';
 import {leaveGroupLangKey} from '@lib/phantomchat/session-wording';
 import PopupBoost from '@components/popups/boost';
 import PopupPremium from '@components/popups/premium';
@@ -101,6 +102,7 @@ export default class ChatTopbar {
   private title: HTMLDivElement;
   private subtitle: HTMLDivElement;
   private chatUtils: HTMLDivElement;
+  private phantomUpdatePill: PhantomUpdatePill;
   private btnJoin: HTMLButtonElement;
   private btnPinned: HTMLButtonElement;
   private btnCall: HTMLButtonElement;
@@ -265,7 +267,13 @@ export default class ChatTopbar {
       });
     }
 
+    // Blue Update pill for a phantom behind its phantombot release ring.
+    this.phantomUpdatePill = new PhantomUpdatePill(this.listenerSetter, (peerId, text) => {
+      this.managers.appMessagesManager.sendText({peerId, text});
+    });
+
     this.chatUtils.append(...[
+      this.phantomUpdatePill.element,
       // this.chatAudio ? this.chatAudio.divAndCaption.container : null,
       // this.pinnedMessage ? this.pinnedMessage.pinnedMessageContainer.divAndCaption.container : null,
       this.btnJoin,
@@ -1232,6 +1240,9 @@ export default class ChatTopbar {
 
     this.status?.destroy();
     const status = this.status = this.createStatus();
+
+    // Not awaited: the pill appears when its checks land, never delaying the header.
+    void this.phantomUpdatePill?.setPeerId(this.chat.type === ChatType.Chat ? peerId : NULL_PEER_ID);
 
     const promises = [
       this.managers.appPeersManager.isBroadcast(peerId),
