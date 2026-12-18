@@ -1,6 +1,7 @@
 /*
  * PhantomChat.chat — the Update pill for a phantom that is behind its
- * phantombot release ring, in the chat header and on Contacts rows. Decision
+ * phantombot release ring, in the chat header, on Contacts rows and on chat
+ * list rows. Decision
  * logic: lib/phantomchat/phantom-update.ts.
  */
 
@@ -145,4 +146,41 @@ export default class PhantomUpdatePill {
     this.timers.forEach((t) => clearTimeout(t));
     this.timers = [];
   }
+}
+
+/**
+ * Chat-list rows: every mounted row pill shares ONE profile-updated listener,
+ * installed on first use. The virtual list mounts and evicts rows constantly,
+ * so a per-row rootScope listener would pile up.
+ */
+const chatListPills = new Set<PhantomUpdatePill>();
+let chatListListening = false;
+
+/**
+ * Give a chat-list row the Update pill. Humans, groups, sessions, threads,
+ * other people's phantoms and current phantoms keep it hidden (the same
+ * decision as the header). Returns the teardown for the row's destroy hook.
+ */
+export function mountChatListUpdatePill(
+  peerId: PeerId,
+  subtitleEl: HTMLElement,
+  send: (peerId: PeerId, text: string) => void
+): () => void {
+  const id = Number(peerId);
+  if(!isP2PPeerId(id) || isGroupPeer(id)) return () => {};
+  if(!chatListListening) {
+    chatListListening = true;
+    rootScope.addEventListener('phantomchat_peer_profile_updated', ({pubkey}) => {
+      chatListPills.forEach((pill) => pill.onProfileUpdated(pubkey));
+    });
+  }
+  const pill = new PhantomUpdatePill(undefined, send, {inList: true});
+  subtitleEl.append(pill.element);
+  chatListPills.add(pill);
+  void pill.setPeerId(peerId);
+  return () => {
+    chatListPills.delete(pill);
+    pill.destroy();
+    pill.element.remove();
+  };
 }

@@ -13,6 +13,7 @@ import type {AnyDialog} from '@lib/storages/dialogs';
 import type {CustomEmojiRendererElement} from '@customEmoji/renderer';
 import PopupElement from '@components/popups';
 import {createP2PBadge} from '@components/phantomchat/p2pBadge';
+import {mountChatListUpdatePill} from '@components/chat/phantomUpdatePill';
 import DialogsContextMenu from '@components/dialogsContextMenu';
 import {horizontalMenu, horizontalMenuObjArgs} from '@components/horizontalMenu';
 import ripple from '@components/ripple';
@@ -2656,6 +2657,16 @@ export class AppDialogsManager {
     if(ret) {
       const promise = this.initDialog(ret, options);
       options.loadPromises?.push(promise);
+
+      // Update pill for my phantoms that are behind their release ring (same
+      // decision as the chat header). The pill swallows mousedown, so a tap
+      // sends /update without opening the chat.
+      if(!options.threadId && !options.monoforumParentPeerId && ret.middlewareHelper) {
+        const unmount = mountChatListUpdatePill(options.peerId, ret.dom.subtitleEl, (peerId, text) => {
+          void this.managers.appMessagesManager.sendText({peerId, text});
+        });
+        ret.middlewareHelper.onDestroy(unmount);
+      }
     }
 
     if(ret && this.lazyLoadQueue) {
