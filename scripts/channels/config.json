@@ -1304,13 +1304,13 @@
     },
     "src/lib/phantomchat/openui/placeholder.ts": {
       "stable": "absent",
-      "preview": "601a3126d467097c2d0503aabcfb52f7052cf668ca0ea5fae650089e6e48b0eb",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "91a133585371a6eff10cac1ad1397120efbbfc3f880e9f6840432ff2b46f36d6",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. | Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change."
     },
     "src/lib/phantomchat/openui/render.ts": {
       "stable": "absent",
-      "preview": "b109fee663fa263de27a3a4b6f6b3151c81028e4136c6798ac3842c3f8b2b237",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required."
+      "preview": "e96143565ed0a6f8bc637493c0129592ae9f74309e143b33100ddad60ff5e88c",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. | Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change."
     },
     "src/lib/phantomchat/openui/schema.ts": {
       "stable": "absent",
@@ -1376,6 +1376,11 @@
       "stable": "absent",
       "preview": "62a284c81b8fe5b0223e13832c5e3e0d22441301f8907776275d19781bd4504e",
       "reason": " Activity bubble (#538): encrypted ephemeral kind-20002 progress events drawn above the input; in-memory only, nothing persisted, no schema or stored-state change; caps tag gains activity:1."
+    },
+    "src/lib/phantomchat/openui/confirmLink.ts": {
+      "stable": "absent",
+      "preview": "dfe65cbbf899fc1fc379ff90205c6af7a0c149675fddacd30d97e85ece308f70",
+      "reason": " Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change."
     }
   }
 }
