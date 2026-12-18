@@ -2018,8 +2018,13 @@ export class AppDialogsManager {
     // cancel link click
     // ! do not change it to attachClickEvent
     list.addEventListener('click', (e) => {
-      // A row control (the Update pill) handles its own click.
-      if(isRowControlTarget(e.target)) return;
+      // A row control (the Update pill) handles its own press. On touch the
+      // click helper fires it on mousedown, so this click is the leftover one:
+      // cancel the row link's navigation but let it reach the control.
+      if(isRowControlTarget(e.target)) {
+        if(e.button === 0) e.preventDefault();
+        return;
+      }
       if(e.button === 0) {
         cancelEvent(e);
       }

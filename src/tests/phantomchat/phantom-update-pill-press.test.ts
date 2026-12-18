@@ -86,7 +86,10 @@ function dialogList() {
     openRow();
   }, {capture: true});
   list.addEventListener('click', (e) => {
-    if(isRowControlTarget(e.target)) return;
+    if(isRowControlTarget(e.target)) {
+      if(e.button === 0) e.preventDefault();
+      return;
+    }
     if(e.button === 0) cancelEvent(e);
   }, {capture: true});
   return {list, row, subtitle, openRow};
@@ -205,6 +208,7 @@ describe('Update pill press with the real click helper', () => {
     const md = src.indexOf('list.addEventListener(\'mousedown\'');
     const ck = src.indexOf('list.addEventListener(\'click\'');
     expect(src.slice(md, md + 200)).toContain('isRowControlTarget(e.target)');
-    expect(src.slice(ck, ck + 200)).toContain('isRowControlTarget(e.target)');
+    expect(src.slice(ck, ck + 500)).toContain('isRowControlTarget(e.target)');
+    expect(src.slice(ck, ck + 500)).toMatch(/isRowControlTarget\(e\.target\)\) \{\s*if\(e\.button === 0\) e\.preventDefault\(\);\s*return;/);
   });
 });
