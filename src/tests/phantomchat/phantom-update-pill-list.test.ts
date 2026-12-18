@@ -5,6 +5,7 @@
  * profile bus per row.
  */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import PhantomUpdatePill from '@components/chat/phantomUpdatePill';
 
 const BOT = 'a'.repeat(64);
 const ME = 'b'.repeat(64);
@@ -33,8 +34,6 @@ vi.mock('@lib/phantomchat/phantom-update', async(orig) => ({
   ...(await orig<typeof import('@lib/phantomchat/phantom-update')>()),
   getLatestPhantombotVersions: async() => ({stable: '1.1.540', preview: '1.1.540'})
 }));
-
-const {default: PhantomUpdatePill} = await import('@components/chat/phantomUpdatePill');
 
 function listenerSetter() {
   return {add: () => rootScopeAdd, removeManual: vi.fn()} as any;
