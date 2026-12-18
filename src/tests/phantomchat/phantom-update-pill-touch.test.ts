@@ -5,7 +5,7 @@
  * control, or the tap sends /update AND opens the chat behind the pill.
  */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import PhantomUpdatePill, {_resetPillsForTests, mountChatListUpdatePill} from '@components/chat/phantomUpdatePill';
+import PhantomUpdatePill, {_resetPillsForTests} from '@components/chat/phantomUpdatePill';
 import {isRowControlTarget} from '@helpers/dom/rowControl';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {_resetLatestForTests} from '@lib/phantomchat/phantom-update';
@@ -48,6 +48,17 @@ vi.mock('@lib/phantomchat/phantom-update', async(orig) => ({
 }));
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
+
+/** A Contacts-style row pill (sidebarLeft/tabs/contacts.ts mounts it this way). */
+function mountRowPill(peerId: PeerId, subtitleEl: HTMLElement, send: (peerId: PeerId, text: string) => void): () => void {
+  const pill = new PhantomUpdatePill(undefined, send, {inList: true});
+  subtitleEl.append(pill.element);
+  void pill.setPeerId(peerId);
+  return () => {
+    pill.destroy();
+    pill.element.remove();
+  };
+}
 
 const IMPL = (o: object) => (o as any)[Object.getOwnPropertySymbols(o).find((s) => String(s) === 'Symbol(impl)')];
 
@@ -110,10 +121,10 @@ describe('Update pill press in touch mode', () => {
     expect(CLICK_EVENT_NAME).toBe('mousedown');
   });
 
-  it('a tap on a chat-list row pill sends /update once and does not follow the row link', async() => {
+  it('a tap on a list row pill sends /update once and does not follow the row link', async() => {
     const {subtitle, openRow} = dialogList();
     const send = vi.fn();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, send);
+    const unmount = mountRowPill(PEER as PeerId, subtitle, send);
     await settle();
     const pill = subtitle.querySelector('.phantom-update-pill') as HTMLElement;
     expect(pill.classList.contains('hide')).toBe(false);
@@ -150,7 +161,7 @@ describe('Update pill press in touch mode', () => {
 
   it('a tap on the rest of the row still opens it', async() => {
     const {row, subtitle, openRow} = dialogList();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, vi.fn());
+    const unmount = mountRowPill(PEER as PeerId, subtitle, vi.fn());
     await settle();
     fireTrusted(row, 'mousedown');
     expect(openRow).toHaveBeenCalledTimes(1);

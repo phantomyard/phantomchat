@@ -8,14 +8,16 @@
  *
  * The chat header shows a blue Update pill when that phantom runs an older
  * version than the newest phantombot release on its ring, and tapping it sends
- * `/update`. A phantom whose profile has NO block runs a build from before
- * #849, so it is out of date too.
+ * `/update`.
  *
  * Who gets the pill: only the phantom's principal. A principal is published
  * as a tag, sha256("phantombot-principal-v1:<botHex>:<principalHex>"), never as
- * a pubkey, so we hash our own key and look for it. An old phantom (no block)
- * cannot say who runs it; it gets the pill, and a stranger's phantom just
- * answers `/update` as plain text.
+ * a pubkey, so we hash our own key and look for it.
+ *
+ * No block, no pill. A bot without one is either not a phantombot at all (a
+ * PhantomOps agent, any other NIP-24 bot: `/update` means nothing to it) or a
+ * phantombot from before #849, which cannot say who runs it and updates itself
+ * on its ring anyway. Only a phantom that says it is a phantombot is judged.
  *
  * Never a pill for: humans, the desktop app's built-in engine (a Provider
  * contact, or `embedded: true` — it updates with the app), a dev build whose
@@ -96,8 +98,9 @@ export function shouldShowUpdatePill(input: UpdatePillInput): boolean {
   // No profile yet: we know nothing, so no pill rather than a flash.
   if(!input.profile) return false;
   const block = phantombotBlock(input.profile);
-  // A bot profile without the block is from a build before phantombot #849.
-  if(!block) return true;
+  // No block: not a phantombot (PhantomOps, other bots) or one from before
+  // phantombot #849. Neither can be judged, so no pill.
+  if(!block) return false;
   if(block.embedded === true) return false;
   if(Array.isArray(block.principals)) {
     const own = input.ownPubkey;

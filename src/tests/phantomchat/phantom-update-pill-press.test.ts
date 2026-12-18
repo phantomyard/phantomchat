@@ -7,7 +7,7 @@
  * shares the pending state, so a second pill never sends a second /update.
  */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import PhantomUpdatePill, {_resetPillsForTests, mountChatListUpdatePill} from '@components/chat/phantomUpdatePill';
+import PhantomUpdatePill, {_resetPillsForTests} from '@components/chat/phantomUpdatePill';
 import {isRowControlTarget} from '@helpers/dom/rowControl';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {_resetLatestForTests} from '@lib/phantomchat/phantom-update';
@@ -50,6 +50,17 @@ vi.mock('@lib/phantomchat/phantom-update', async(orig) => ({
 }));
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
+
+/** A Contacts-style row pill (sidebarLeft/tabs/contacts.ts mounts it this way). */
+function mountRowPill(peerId: PeerId, subtitleEl: HTMLElement, send: (peerId: PeerId, text: string) => void): () => void {
+  const pill = new PhantomUpdatePill(undefined, send, {inList: true});
+  subtitleEl.append(pill.element);
+  void pill.setPeerId(peerId);
+  return () => {
+    pill.destroy();
+    pill.element.remove();
+  };
+}
 
 const IMPL = (o: object) => (o as any)[Object.getOwnPropertySymbols(o).find((s) => String(s) === 'Symbol(impl)')];
 
@@ -114,10 +125,10 @@ describe('Update pill press with the real click helper', () => {
     expect(seen).toBe(true);
   });
 
-  it('a trusted press on a chat-list row pill sends /update once and does not open the row', async() => {
+  it('a trusted press on a list row pill sends /update once and does not open the row', async() => {
     const {subtitle, openRow} = dialogList();
     const send = vi.fn();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, send);
+    const unmount = mountRowPill(PEER as PeerId, subtitle, send);
     await settle();
     const pill = subtitle.querySelector('.phantom-update-pill') as HTMLElement;
     expect(pill.classList.contains('hide')).toBe(false);
@@ -145,7 +156,7 @@ describe('Update pill press with the real click helper', () => {
 
   it('the rest of the row still opens it', async() => {
     const {row, subtitle, openRow} = dialogList();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, vi.fn());
+    const unmount = mountRowPill(PEER as PeerId, subtitle, vi.fn());
     await settle();
     fireTrusted(row, 'mousedown');
     expect(openRow).toHaveBeenCalledTimes(1);
@@ -155,7 +166,7 @@ describe('Update pill press with the real click helper', () => {
   it('a drag that starts elsewhere and ends on the pill is not a press', async() => {
     const {row, subtitle} = dialogList();
     const send = vi.fn();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, send);
+    const unmount = mountRowPill(PEER as PeerId, subtitle, send);
     await settle();
     fireTrusted(row, 'mousedown');
     fireTrusted(subtitle.querySelector('.phantom-update-pill'), 'click');
@@ -169,7 +180,7 @@ describe('Update pill press with the real click helper', () => {
     document.body.append(header.element);
     const {subtitle} = dialogList();
     const sendRow = vi.fn();
-    const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, sendRow);
+    const unmount = mountRowPill(PEER as PeerId, subtitle, sendRow);
     await header.setPeerId(PEER as PeerId);
     await settle();
     const rowPill = subtitle.querySelector('.phantom-update-pill') as HTMLElement;
@@ -194,7 +205,7 @@ describe('Update pill press with the real click helper', () => {
   it('rows mounting again while the list scrolls reuse the profile already read', async() => {
     for(let i = 0; i < 5; i++) {
       const {subtitle} = dialogList();
-      const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, vi.fn());
+      const unmount = mountRowPill(PEER as PeerId, subtitle, vi.fn());
       await settle();
       unmount();
     }

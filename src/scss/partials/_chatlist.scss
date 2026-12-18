@@ -965,7 +965,7 @@ html:not([data-ui-theme]):not(.night) .phantom-activity {
   box-shadow: 0 1px 2px 0 rgba(16, 35, 47, .15);
 }
 
-// Update pill on a Contacts or chat list row for a phantom behind its phantombot release
+// Update pill on a Contacts row for a phantom behind its phantombot release
 // ring (components/chat/phantomUpdatePill.ts). Same blue pill as the chat
 // header, sized to sit at the end of the row's subtitle line.
 .phantom-update-pill.is-in-list {

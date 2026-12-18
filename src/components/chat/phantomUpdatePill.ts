@@ -31,7 +31,7 @@ const RECHECK_AFTER_MS = [60_000, 180_000, 600_000, PENDING_MS + 5_000];
 
 /**
  * Every live pill, so a press hides the same phantom's pill everywhere it is
- * mounted (header, Contacts row, chat-list row) at once, and one profile
+ * mounted (header, Contacts row) at once, and one profile
  * listener serves them all. Pills leave in destroy().
  */
 const livePills = new Set<PhantomUpdatePill>();
@@ -160,7 +160,7 @@ export default class PhantomUpdatePill {
     const pubkey = this.pubkey;
     if(!pubkey || this.element.classList.contains('hide')) return;
     const profile = cachedProfile(pubkey);
-    // Another pill for this phantom (header, Contacts, chat list) may have
+    // Another pill for this phantom (header, Contacts) may have
     // sent /update already: the shared pending state is the one gate.
     if(isUpdatePending(pubkey, profile)) {
       this.toggle(false);
@@ -188,27 +188,6 @@ export default class PhantomUpdatePill {
     this.timers.forEach((t) => clearTimeout(t));
     this.timers = [];
   }
-}
-
-/**
- * Give a chat-list row the Update pill. Humans, groups, sessions, threads,
- * other people's phantoms and current phantoms keep it hidden (the same
- * decision as the header). Returns the teardown for the row's destroy hook.
- */
-export function mountChatListUpdatePill(
-  peerId: PeerId,
-  subtitleEl: HTMLElement,
-  send: (peerId: PeerId, text: string) => void
-): () => void {
-  const id = Number(peerId);
-  if(!isP2PPeerId(id) || isGroupPeer(id)) return () => {};
-  const pill = new PhantomUpdatePill(undefined, send, {inList: true});
-  subtitleEl.append(pill.element);
-  void pill.setPeerId(peerId);
-  return () => {
-    pill.destroy();
-    pill.element.remove();
-  };
 }
 
 export function _resetPillsForTests(): void {
