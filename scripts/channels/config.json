@@ -69,8 +69,8 @@
     },
     "src/lang.ts": {
       "stable": "6829afd89766d813b1f5dea90f440b415a2f486bf1e84ae8f01cb9a3c102dc5b",
-      "preview": "a1eebb7e8a038e341d1d74bb8b483e584150fa9760b3622dc25f71d3476ed939",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. #526: message-menu 'Select' relabelled 'Select messages' (new lang key Message.Context.SelectMessages); label text only, no stored state."
+      "preview": "da0378d84c8d967e6c02c8b4e8eb5f67d7f07fd86ce5e1c8cf460f219428b75f",
+      "reason": "Update pill for phantoms (phantombot #849 profile block). Adds two NEW localStorage keys written and read only by this build: phantomchat-phantombot-latest (GitHub release cache) and phantomchat-update-pending:<hex> (an /update in flight). Stable never reads them and they hold no schema; an old build ignores them. refreshPeerProfileFromRelays gains an optional force flag; the peer profile cache format is unchanged. lang.ts adds two keys. No IndexedDB, protocol or wire change."
     },
     "src/lib/appDialogsManager.ts": {
       "stable": "9f62067691fbdeebe6589956d1678b727140e8045143ce8cb04bd285bf44ab79",
@@ -424,8 +424,8 @@
     },
     "src/components/chat/topbar.ts": {
       "stable": "1d1c76774e47c8e0a0c9c1100df551ee074305e282cf1913e4bc55fea6a345ce",
-      "preview": "818d53a8d44d9d939789984b9249b310b3dec39ed56f03904bf8606d4bdfbd27",
-      "reason": "Chat menu presentation only: derive Delete versus Leave Group from the same P2P group admin record as the confirmation popup; hide unsupported chat search. No persistence, schema, identity or wire changes. Independent exact-head content review required. Lookup failures retain Leave Group and do not prevent menu opening; a stale chat skips only the label write, preserving the submenu hook. Session wording (#462): sessions say Session, not Group, in editor Delete/Leave, confirms, deleteDialog and chat-list/topbar Leave (new lang keys, leaveGroupLangKey). UI strings only; no stored-format, schema or wire change."
+      "preview": "cda0905af1d968b2fa1f6da13c0441fa9090097cf1017e83d6e63d8296c3b388",
+      "reason": "Update pill for phantoms (phantombot #849 profile block). Adds two NEW localStorage keys written and read only by this build: phantomchat-phantombot-latest (GitHub release cache) and phantomchat-update-pending:<hex> (an /update in flight). Stable never reads them and they hold no schema; an old build ignores them. refreshPeerProfileFromRelays gains an optional force flag; the peer profile cache format is unchanged. lang.ts adds two keys. No IndexedDB, protocol or wire change."
     },
     "src/lib/phantomchat/group-history-backfill.ts": {
       "stable": "absent",
@@ -804,8 +804,8 @@
     },
     "src/lib/phantomchat/peer-profile-cache.ts": {
       "stable": "ef00917580799583ab81bc947d431b07b982c27b0b0d4896409065af07617064",
-      "preview": "00564b139ee57fbc61598b06639b5ca509905837b50e2821d9d96c5c0b09797a",
-      "reason": "Avatars are now sourced only from the profile's kind-0 `picture`: a save preserves the stored picture, uploads use the live relay-pool key, peers' https pictures render ahead of the Key Sigil, and every other avatar edit control plus the group custom-avatar render path are removed. No stored-format change — same kind-0 event, same localStorage keys. Peer kind-0 pictures are now dereferenced only on allowlisted Blossom hosts (isSafeAvatarUrl, renamed from the group-only check) so a contact-cached profile cannot beacon every viewer's IP; no stored-format change."
+      "preview": "1dfd49b3d38295f8e43dac860900c1d1b27250750e70f09967a024311182c760",
+      "reason": "Update pill for phantoms (phantombot #849 profile block). Adds two NEW localStorage keys written and read only by this build: phantomchat-phantombot-latest (GitHub release cache) and phantomchat-update-pending:<hex> (an /update in flight). Stable never reads them and they hold no schema; an old build ignores them. refreshPeerProfileFromRelays gains an optional force flag; the peer profile cache format is unchanged. lang.ts adds two keys. No IndexedDB, protocol or wire change."
     },
     "src/lib/phantomchat/profile-cache.ts": {
       "stable": "df497b2fb10df3f25e320f2004ed0eeca4ec34d9f1de9c9f1986d0bda142c6de",
@@ -1381,6 +1381,16 @@
       "stable": "absent",
       "preview": "dfe65cbbf899fc1fc379ff90205c6af7a0c149675fddacd30d97e85ece308f70",
       "reason": " Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change."
+    },
+    "src/components/chat/phantomUpdatePill.ts": {
+      "stable": "absent",
+      "preview": "cdc9f613ab0c4e6e763a110cdf201f87d0a6a4961ddf29b3386bdb1b5fe201db",
+      "reason": "Update pill for phantoms (phantombot #849 profile block). Adds two NEW localStorage keys written and read only by this build: phantomchat-phantombot-latest (GitHub release cache) and phantomchat-update-pending:<hex> (an /update in flight). Stable never reads them and they hold no schema; an old build ignores them. refreshPeerProfileFromRelays gains an optional force flag; the peer profile cache format is unchanged. lang.ts adds two keys. No IndexedDB, protocol or wire change."
+    },
+    "src/lib/phantomchat/phantom-update.ts": {
+      "stable": "absent",
+      "preview": "218d312a4975b626bbe98b4d6262b052c44d29626e6f3e1478b06d1e84092405",
+      "reason": "Update pill for phantoms (phantombot #849 profile block). Adds two NEW localStorage keys written and read only by this build: phantomchat-phantombot-latest (GitHub release cache) and phantomchat-update-pending:<hex> (an /update in flight). Stable never reads them and they hold no schema; an old build ignores them. refreshPeerProfileFromRelays gains an optional force flag; the peer profile cache format is unchanged. lang.ts adds two keys. No IndexedDB, protocol or wire change."
     }
   }
 }
