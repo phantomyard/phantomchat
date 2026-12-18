@@ -1170,6 +1170,7 @@ export default class ChatTopbar {
     // this.chat.log.error('Topbar destroying');
     this.listenerSetter.removeAll();
 
+    this.phantomUpdatePill?.destroy();
     this.status?.destroy();
     this.titleMiddlewareHelper?.destroy();
     this.avatarMiddlewareHelper?.destroy();

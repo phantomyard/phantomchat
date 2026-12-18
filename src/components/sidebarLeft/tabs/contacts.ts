@@ -97,11 +97,6 @@ export default class AppContactsTab extends SliderSuperTab {
       else this.deleteRow(peerId);
     });
 
-    // One listener for every row's Update pill, not one per row.
-    this.listenerSetter.add(rootScope)('phantomchat_peer_profile_updated', ({pubkey}) => {
-      this.updatePills.forEach((pill) => pill.onProfileUpdated(pubkey));
-    });
-
     this.title.replaceWith(this.inputSearch.container);
 
     this.middlewareHelperLoad = getMiddleware();

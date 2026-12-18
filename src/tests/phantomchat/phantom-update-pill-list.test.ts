@@ -1,9 +1,10 @@
 /**
  * The Update pill on a Contacts row (components/chat/phantomUpdatePill.ts,
- * `inList`): the row opens its contact on mousedown, so the pill must keep
- * its mousedown and click to itself, send /update, and not subscribe to the
- * profile bus per row.
+ * `inList`): marked as a row control so the list leaves its press alone, it
+ * sends /update, and every pill shares ONE profile listener. Real trusted
+ * presses through the list: phantom-update-pill-press.test.ts.
  */
+import {_resetPillsForTests} from '@components/chat/phantomUpdatePill';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import PhantomUpdatePill from '@components/chat/phantomUpdatePill';
 
@@ -13,7 +14,7 @@ const ME_TAG = 'e9ec79c428f250ea029f18bd4edb9c61e5a77912d6b63e3fbd2c583fd8ca7dc1
 const PEER = 1000000000000001;
 
 const rootScopeAdd = vi.fn();
-vi.mock('@lib/rootScope', () => ({default: {}}));
+vi.mock('@lib/rootScope', () => ({default: {addEventListener: (...args: unknown[]) => rootScopeAdd(...args)}}));
 vi.mock('@lib/langPack', () => ({i18n: (key: string) => {
   const span = document.createElement('span');
   span.textContent = key;
@@ -43,16 +44,15 @@ describe('Update pill on a Contacts row', () => {
   beforeEach(() => {
     localStorage.clear();
     rootScopeAdd.mockReset();
+    _resetPillsForTests();
     (window as any).__phantomchatOwnPubkey = ME;
   });
 
-  it('shows for my outdated phantom, keeps mousedown off the row, and sends /update', async() => {
+  it('shows for my outdated phantom, is a row control, and sends /update', async() => {
     const send = vi.fn();
     const pill = new PhantomUpdatePill(listenerSetter(), send, {inList: true});
     const row = document.createElement('a');
-    const rowMouseDown = vi.fn();
     const rowClick = vi.fn();
-    row.addEventListener('mousedown', rowMouseDown);
     row.addEventListener('click', rowClick);
     row.append(pill.element);
 
@@ -60,19 +60,19 @@ describe('Update pill on a Contacts row', () => {
     expect(pill.element.classList.contains('hide')).toBe(false);
     expect(pill.element.classList.contains('is-in-list')).toBe(true);
 
-    pill.element.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
-    pill.element.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-    expect(rowMouseDown).not.toHaveBeenCalled();
+    expect(pill.element.hasAttribute('data-row-control')).toBe(true);
+    pill.element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(rowClick).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith(PEER, '/update');
     expect(pill.element.classList.contains('hide')).toBe(true);
     pill.destroy();
   });
 
-  it('a list pill never subscribes to the profile bus itself; the header pill does', () => {
+  it('header and list pills share ONE profile listener', () => {
     new PhantomUpdatePill(listenerSetter(), vi.fn(), {inList: true}).destroy();
-    expect(rootScopeAdd).not.toHaveBeenCalled();
     new PhantomUpdatePill(listenerSetter(), vi.fn()).destroy();
+    new PhantomUpdatePill(listenerSetter(), vi.fn(), {inList: true}).destroy();
+    expect(rootScopeAdd).toHaveBeenCalledTimes(1);
     expect(rootScopeAdd).toHaveBeenCalledWith('phantomchat_peer_profile_updated', expect.any(Function));
   });
 

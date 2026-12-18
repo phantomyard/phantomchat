@@ -8,14 +8,17 @@
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {ROW_CONTROL_ATTRIBUTE} from '@helpers/dom/rowControl';
 import type ListenerSetter from '@helpers/listenerSetter';
 import {isP2PPeerId} from '@lib/phantomchat/bridge-invariants';
 import {isGroupPeer} from '@lib/phantomchat/group-types';
 import {getPubkey} from '@lib/phantomchat/virtual-peers-db';
+import type {NostrProfile} from '@lib/phantomchat/nostr-profile';
 import {loadCachedPeerProfile, refreshPeerProfileFromRelays} from '@lib/phantomchat/peer-profile-cache';
 import {resolveContactKindForPeer} from '@lib/phantomchat/contact-kind';
 import {
   getLatestPhantombotVersions,
+  hydrateUpdateCaches,
   isUpdatePending,
   markUpdatePending,
   PENDING_MS,
@@ -26,6 +29,36 @@ import {
 /** Re-read the profile after an /update: a restart usually takes a minute or two. */
 const RECHECK_AFTER_MS = [60_000, 180_000, 600_000, PENDING_MS + 5_000];
 
+/**
+ * Every live pill, so a press hides the same phantom's pill everywhere it is
+ * mounted (header, Contacts row, chat-list row) at once, and one profile
+ * listener serves them all. Pills leave in destroy().
+ */
+const livePills = new Set<PhantomUpdatePill>();
+
+/**
+ * Profiles the pills have read, so a row mounting again while the list
+ * scrolls never goes back to the profile cache's storage (AGENTS.md rule 5).
+ * The profile-updated event carries the new profile and refreshes it.
+ */
+const profileMemo = new Map<string, NostrProfile | null>();
+
+let profileListening = false;
+function listenForProfiles(): void {
+  if(profileListening) return;
+  profileListening = true;
+  rootScope.addEventListener('phantomchat_peer_profile_updated', ({pubkey, profile}) => {
+    if(!pubkey) return;
+    profileMemo.set(pubkey, profile ?? null);
+    livePills.forEach((pill) => pill.onProfileUpdated(pubkey));
+  });
+}
+
+function cachedProfile(pubkey: string): NostrProfile | null {
+  if(!profileMemo.has(pubkey)) profileMemo.set(pubkey, loadCachedPeerProfile(pubkey)?.profile ?? null);
+  return profileMemo.get(pubkey);
+}
+
 export default class PhantomUpdatePill {
   public readonly element: HTMLButtonElement;
   private peerId: PeerId;
@@ -34,10 +67,11 @@ export default class PhantomUpdatePill {
   private timers: number[] = [];
 
   /**
-   * `inList`: the pill sits inside a dialog-list row. The row opens on
-   * mousedown, so the pill swallows mousedown too, and the caller routes
-   * profile updates through `onProfileUpdated` (one listener for the whole
-   * list instead of one per row).
+   * Every pill is marked as a row control, so a dialog list does not open the
+   * row or cancel the click (helpers/dom/rowControl). The pill never stops
+   * mousedown itself: the click helper records the mousedown target at
+   * document level to tell a click from a drag. `inList` only styles it and
+   * keeps the click listener on the element, so it goes with the row.
    */
   constructor(
     listenerSetter: ListenerSetter,
@@ -47,24 +81,20 @@ export default class PhantomUpdatePill {
     const el = this.element = document.createElement('button');
     el.type = 'button';
     el.classList.add('phantom-update-pill', 'hide');
-    if(options.inList) {
-      el.classList.add('is-in-list');
-      // Element-local listeners: they go with the row, nothing piles up in
-      // the tab's ListenerSetter across list rebuilds.
-      el.addEventListener('mousedown', (e) => e.stopPropagation());
-    }
+    el.setAttribute(ROW_CONTROL_ATTRIBUTE, '');
+    if(options.inList) el.classList.add('is-in-list');
     el.append(i18n('PhantomUpdate.Pill'));
     el.title = i18n('PhantomUpdate.Title').textContent || '';
+    // List rows: an element-local listener goes with the row, nothing piles up
+    // in the tab's ListenerSetter across list rebuilds.
     attachClickEvent(el, (e) => {
+      // The row is an <a>: keep the press from following or bubbling to it.
+      e.preventDefault();
       e.stopPropagation();
       this.press();
     }, {listenerSetter: options.inList ? undefined : listenerSetter});
-
-    if(!options.inList) {
-      listenerSetter.add(rootScope)('phantomchat_peer_profile_updated', ({pubkey}) => {
-        this.onProfileUpdated(pubkey);
-      });
-    }
+    livePills.add(this);
+    listenForProfiles();
   }
 
   public get currentPubkey(): string | null {
@@ -79,6 +109,7 @@ export default class PhantomUpdatePill {
   public destroy(): void {
     ++this.generation;
     this.clearTimers();
+    livePills.delete(this);
   }
 
   public async setPeerId(peerId: PeerId): Promise<void> {
@@ -103,7 +134,9 @@ export default class PhantomUpdatePill {
     const pubkey = this.pubkey;
     if(!pubkey) return;
     try {
-      const profile = loadCachedPeerProfile(pubkey)?.profile ?? null;
+      await hydrateUpdateCaches();
+      if(generation !== this.generation) return;
+      const profile = cachedProfile(pubkey);
       const [{kind}, latest] = await Promise.all([
         resolveContactKindForPeer(pubkey, false),
         getLatestPhantombotVersions()
@@ -126,9 +159,18 @@ export default class PhantomUpdatePill {
   private press(): void {
     const pubkey = this.pubkey;
     if(!pubkey || this.element.classList.contains('hide')) return;
-    const version = phantombotBlock(loadCachedPeerProfile(pubkey)?.profile)?.version;
+    const profile = cachedProfile(pubkey);
+    // Another pill for this phantom (header, Contacts, chat list) may have
+    // sent /update already: the shared pending state is the one gate.
+    if(isUpdatePending(pubkey, profile)) {
+      this.toggle(false);
+      return;
+    }
+    const version = phantombotBlock(profile)?.version;
     markUpdatePending(pubkey, typeof version === 'string' ? version : null);
-    this.toggle(false);
+    livePills.forEach((pill) => {
+      if(pill.pubkey === pubkey) pill.toggle(false);
+    });
     this.send(this.peerId, '/update');
     const peerId = this.peerId;
     const generation = this.generation;
@@ -149,14 +191,6 @@ export default class PhantomUpdatePill {
 }
 
 /**
- * Chat-list rows: every mounted row pill shares ONE profile-updated listener,
- * installed on first use. The virtual list mounts and evicts rows constantly,
- * so a per-row rootScope listener would pile up.
- */
-const chatListPills = new Set<PhantomUpdatePill>();
-let chatListListening = false;
-
-/**
  * Give a chat-list row the Update pill. Humans, groups, sessions, threads,
  * other people's phantoms and current phantoms keep it hidden (the same
  * decision as the header). Returns the teardown for the row's destroy hook.
@@ -168,19 +202,17 @@ export function mountChatListUpdatePill(
 ): () => void {
   const id = Number(peerId);
   if(!isP2PPeerId(id) || isGroupPeer(id)) return () => {};
-  if(!chatListListening) {
-    chatListListening = true;
-    rootScope.addEventListener('phantomchat_peer_profile_updated', ({pubkey}) => {
-      chatListPills.forEach((pill) => pill.onProfileUpdated(pubkey));
-    });
-  }
   const pill = new PhantomUpdatePill(undefined, send, {inList: true});
   subtitleEl.append(pill.element);
-  chatListPills.add(pill);
   void pill.setPeerId(peerId);
   return () => {
-    chatListPills.delete(pill);
     pill.destroy();
     pill.element.remove();
   };
+}
+
+export function _resetPillsForTests(): void {
+  livePills.clear();
+  profileMemo.clear();
+  profileListening = false;
 }

@@ -25,6 +25,7 @@
 
 import {sha256} from '@noble/hashes/sha2.js';
 import {bytesToHex} from '@noble/hashes/utils.js';
+import LocalStorageController from '@lib/localStorage';
 import type {NostrProfile} from './nostr-profile';
 
 export const PRINCIPAL_TAG_DOMAIN = 'phantombot-principal-v1';
@@ -115,6 +116,7 @@ export function shouldShowUpdatePill(input: UpdatePillInput): boolean {
 
 const REPO = 'phantomyard/phantombot';
 export const LATEST_CACHE_KEY = 'phantomchat-phantombot-latest';
+export const PENDING_CACHE_KEY = 'phantomchat-update-pending';
 const LATEST_TTL_MS = 60 * 60 * 1000;
 const LATEST_RETRY_MS = 10 * 60 * 1000;
 
@@ -122,19 +124,71 @@ interface LatestCache extends LatestPhantombotVersions {
   fetchedAt: number;
 }
 
+interface PendingUpdate {
+  at: number;
+  /** The profile version when /update was sent; null for a pre-#849 profile. */
+  from: string | null;
+}
+
+type UpdateStorageValues = {
+  [LATEST_CACHE_KEY]?: LatestCache;
+  [PENDING_CACHE_KEY]?: Record<string, PendingUpdate>;
+};
+
+// ----- in-memory caches (AGENTS.md rule 5) -----
+//
+// Every pill — one per mounted chat-list and Contacts row, plus the header —
+// asks these on mount and while the list scrolls. They answer from memory:
+// storage is read once (hydrate, async, through LocalStorageController) and
+// written off the render path (scheduleFlush, idle time).
+
+const updateStorage = new LocalStorageController<UpdateStorageValues>();
+
+let latestMemo: LatestCache | null = null;
+const pendingMemo = new Map<string, PendingUpdate>();
+let hydratePromise: Promise<void> | null = null;
+let flushHandle: ReturnType<typeof setTimeout> | undefined;
+
+/** One storage read per page load; every later call returns the same promise. */
+export function hydrateUpdateCaches(): Promise<void> {
+  return hydratePromise ??= (async() => {
+    try {
+      const [latest, pending] = await Promise.all([
+        updateStorage.get(LATEST_CACHE_KEY, false),
+        updateStorage.get(PENDING_CACHE_KEY, false)
+      ]);
+      // Memory written while hydrating (a fetch or a press) is newer: keep it.
+      if(!latestMemo && latest && typeof latest.fetchedAt === 'number') latestMemo = latest;
+      if(pending && typeof pending === 'object') {
+        for(const [hex, entry] of Object.entries(pending)) {
+          if(!pendingMemo.has(hex) && entry && typeof entry.at === 'number') pendingMemo.set(hex, entry);
+        }
+      }
+    } catch{}
+  })();
+}
+
+function scheduleFlush(): void {
+  if(flushHandle !== undefined) return;
+  flushHandle = setTimeout(() => {
+    flushHandle = undefined;
+    flushUpdateCaches();
+  }, 0);
+}
+
+/** Persist both caches in one write; runs from a deferred timer, never inline. */
+export function flushUpdateCaches(): void {
+  if(flushHandle !== undefined) {
+    clearTimeout(flushHandle);
+    flushHandle = undefined;
+  }
+  const values: UpdateStorageValues = {[PENDING_CACHE_KEY]: Object.fromEntries(pendingMemo)};
+  if(latestMemo) values[LATEST_CACHE_KEY] = latestMemo;
+  updateStorage.set(values).catch(() => {});
+}
+
 let inFlight: Promise<LatestPhantombotVersions> | null = null;
 let lastFailureAt = 0;
-
-function readLatestCache(): LatestCache | null {
-  try {
-    const raw = localStorage.getItem(LATEST_CACHE_KEY);
-    if(!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed.fetchedAt === 'number' ? parsed as LatestCache : null;
-  } catch{
-    return null;
-  }
-}
 
 /**
  * Stable = GitHub's `/releases/latest` (promote.yml moves it; a rollback moves
@@ -170,19 +224,20 @@ export async function fetchLatestFromGitHub(fetchImpl: typeof fetch = fetch): Pr
 }
 
 /**
- * Newest release per ring, cached for an hour in localStorage (one fetch for
- * every contact; unauthenticated GitHub allows 60 calls an hour). A failed
- * fetch keeps the last good answer and retries after ten minutes.
+ * Newest release per ring, cached for an hour (one fetch for every contact;
+ * unauthenticated GitHub allows 60 calls an hour). Served from memory after
+ * the one-time hydrate. A failed fetch keeps the last good answer and retries
+ * after ten minutes.
  */
-export function getLatestPhantombotVersions(now = Date.now(), fetchImpl?: typeof fetch): Promise<LatestPhantombotVersions> {
-  const cached = readLatestCache();
-  if(cached && now - cached.fetchedAt < LATEST_TTL_MS) return Promise.resolve(cached);
-  if(lastFailureAt && now - lastFailureAt < LATEST_RETRY_MS) return Promise.resolve(cached ?? {});
+export async function getLatestPhantombotVersions(now = Date.now(), fetchImpl?: typeof fetch): Promise<LatestPhantombotVersions> {
+  if(!latestMemo) await hydrateUpdateCaches();
+  const cached = latestMemo;
+  if(cached && now - cached.fetchedAt < LATEST_TTL_MS) return cached;
+  if(lastFailureAt && now - lastFailureAt < LATEST_RETRY_MS) return cached ?? {};
   if(inFlight) return inFlight;
   inFlight = fetchLatestFromGitHub(fetchImpl).then((latest) => {
-    try {
-      localStorage.setItem(LATEST_CACHE_KEY, JSON.stringify({...latest, fetchedAt: now}));
-    } catch{}
+    latestMemo = {...latest, fetchedAt: now};
+    scheduleFlush();
     return latest;
   }, (): LatestPhantombotVersions => {
     lastFailureAt = now;
@@ -195,39 +250,27 @@ export function getLatestPhantombotVersions(now = Date.now(), fetchImpl?: typeof
 
 // ----- /update sent, waiting for the phantom to come back -----
 
-const PENDING_PREFIX = 'phantomchat-update-pending:';
 export const PENDING_MS = 15 * 60 * 1000;
 
-interface PendingUpdate {
-  at: number;
-  /** The profile version when /update was sent; null for a pre-#849 profile. */
-  from: string | null;
-}
-
 export function markUpdatePending(botHex: string, fromVersion: string | null, now = Date.now()): void {
-  try {
-    localStorage.setItem(PENDING_PREFIX + botHex, JSON.stringify({at: now, from: fromVersion} as PendingUpdate));
-  } catch{}
+  pendingMemo.set(botHex, {at: now, from: fromVersion});
+  scheduleFlush();
 }
 
 /**
  * True while an /update is in flight: sent less than PENDING_MS ago and the
  * profile still shows the version it was sent from. A changed profile clears
  * it at once; after PENDING_MS a phantom that did not update gets its pill back.
+ * Memory only — call hydrateUpdateCaches() first after a page load.
  */
 export function isUpdatePending(botHex: string, profile: NostrProfile | null, now = Date.now()): boolean {
-  let pending: PendingUpdate | null = null;
-  try {
-    const raw = localStorage.getItem(PENDING_PREFIX + botHex);
-    pending = raw ? JSON.parse(raw) : null;
-  } catch{}
-  if(!pending || typeof pending.at !== 'number') return false;
+  const pending = pendingMemo.get(botHex);
+  if(!pending) return false;
   const block = phantombotBlock(profile);
   const current = typeof block?.version === 'string' ? block.version : null;
   if(now - pending.at >= PENDING_MS || current !== pending.from) {
-    try {
-      localStorage.removeItem(PENDING_PREFIX + botHex);
-    } catch{}
+    pendingMemo.delete(botHex);
+    scheduleFlush();
     return false;
   }
   return true;
@@ -236,4 +279,9 @@ export function isUpdatePending(botHex: string, profile: NostrProfile | null, no
 export function _resetLatestForTests(): void {
   inFlight = null;
   lastFailureAt = 0;
+  latestMemo = null;
+  pendingMemo.clear();
+  hydratePromise = null;
+  if(flushHandle !== undefined) clearTimeout(flushHandle);
+  flushHandle = undefined;
 }

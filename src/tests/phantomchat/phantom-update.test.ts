@@ -5,7 +5,9 @@ import {
   getLatestPhantombotVersions,
   isOlderVersion,
   isUpdatePending,
+  flushUpdateCaches,
   LATEST_CACHE_KEY,
+  PENDING_CACHE_KEY,
   markUpdatePending,
   parseVersion,
   PENDING_MS,
@@ -138,12 +140,53 @@ describe('latest releases', () => {
     expect(ok).toHaveBeenCalledTimes(2);
     const bad = vi.fn(async() => res(500, null));
     expect(await getLatestPhantombotVersions(1000 + 2 * 3600_000, bad as any)).toMatchObject({stable: '1.1.540'});
+    flushUpdateCaches();
+    await new Promise((r) => setTimeout(r, 0));
     expect(JSON.parse(localStorage.getItem(LATEST_CACHE_KEY)!).stable).toBe('1.1.540');
+  });
+
+  it('answers cache hits and pending checks from memory, never from storage', async() => {
+    const ok = vi.fn(async(url: string) => url.endsWith('/latest') ? res(200, {tag_name: 'v1.1.540'}) : res(200, []));
+    await getLatestPhantombotVersions(1000, ok as any);
+    markUpdatePending(BOT, '1.1.540', 1000);
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      for(let i = 0; i < 50; i++) {
+        await getLatestPhantombotVersions(2000, ok as any);
+        isUpdatePending(BOT, withBlock({version: '1.1.540'}), 2000);
+      }
+      expect(getItem).not.toHaveBeenCalled();
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it('hydrates once from storage after a reload, then persists off the render path', async() => {
+    localStorage.setItem(LATEST_CACHE_KEY, JSON.stringify({stable: '1.1.540', preview: '1.1.541', fetchedAt: 1000}));
+    localStorage.setItem(PENDING_CACHE_KEY, JSON.stringify({[BOT]: {at: 1000, from: '1.1.540'}}));
+    const never = vi.fn();
+    expect(await getLatestPhantombotVersions(2000, never as any)).toMatchObject({preview: '1.1.541'});
+    expect(never).not.toHaveBeenCalled();
+    expect(isUpdatePending(BOT, withBlock({version: '1.1.540'}), 2000)).toBe(true);
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      markUpdatePending('c'.repeat(64), null, 3000);
+      expect(setItem).not.toHaveBeenCalled();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(setItem).toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(Object.keys(JSON.parse(localStorage.getItem(PENDING_CACHE_KEY)!))).toHaveLength(2);
   });
 });
 
 describe('pending /update', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    _resetLatestForTests();
+  });
 
   it('holds while the profile still shows the old version, clears on a new one or after the window', () => {
     const old = withBlock({version: '1.1.540'});

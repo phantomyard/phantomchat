@@ -2,14 +2,15 @@
  * The Update pill on chat list rows (mountChatListUpdatePill in
  * components/chat/phantomUpdatePill.ts, called from
  * appDialogsManager.addListDialog): one profile listener for every row,
- * a pill that keeps mousedown off the row, and a teardown that takes the
- * pill out of the shared listener when the virtual list evicts the row.
+ * a pill that is a row control, and a teardown that takes the pill out of
+ * the shared listener when the virtual list evicts the row. Real trusted
+ * presses through the list: phantom-update-pill-press.test.ts.
  */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {mountChatListUpdatePill} from '@components/chat/phantomUpdatePill';
+import {_resetPillsForTests, mountChatListUpdatePill} from '@components/chat/phantomUpdatePill';
 
 const h = vi.hoisted(() => ({
-  listeners: [] as Array<(e: {pubkey: string}) => void>,
+  listeners: [] as Array<(e: {pubkey: string, profile?: unknown}) => void>,
   isGroup: false,
   version: '1.1.537'
 }));
@@ -55,24 +56,23 @@ function row() {
 describe('Update pill on chat list rows', () => {
   beforeEach(() => {
     localStorage.clear();
+    _resetPillsForTests();
+    h.listeners.length = 0;
     h.isGroup = false;
     h.version = '1.1.537';
     (window as any).__phantomchatOwnPubkey = ME;
   });
 
-  it('shows for my outdated phantom; a tap sends /update without opening the chat', async() => {
+  it('shows for my outdated phantom as a row control; a tap sends /update', async() => {
     const {li, subtitle} = row();
-    const rowMouseDown = vi.fn();
-    li.addEventListener('mousedown', rowMouseDown);
     const send = vi.fn();
     const unmount = mountChatListUpdatePill(PEER as PeerId, subtitle, send);
     await settle();
     const pill = subtitle.querySelector('.phantom-update-pill') as HTMLElement;
     expect(pill.classList.contains('hide')).toBe(false);
 
-    pill.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+    expect(pill.hasAttribute('data-row-control')).toBe(true);
     pill.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-    expect(rowMouseDown).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith(PEER, '/update');
     unmount();
   });
@@ -90,7 +90,7 @@ describe('Update pill on chat list rows', () => {
 
     // The phantom updates: the profile event hides the live row's pill.
     h.version = '1.1.540';
-    h.listeners[0]({pubkey: BOT});
+    h.listeners[0]({pubkey: BOT, profile: {name: 'Kai', bot: true, phantombot: {version: '1.1.540', channel: 'stable', principals: [ME_TAG]}}});
     await settle();
     expect(b.subtitle.querySelector('.phantom-update-pill').classList.contains('hide')).toBe(true);
     unmountB();
