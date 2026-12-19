@@ -106,6 +106,7 @@ import {listSessionContacts, routeSessionPlus, type SessionPlusRoute} from '@lib
 import {composerDraftFromSelection} from '@lib/phantomchat/group-sessions';
 import {needsLeftColumnReveal} from '@lib/phantomchat/session-column-reveal';
 import {loadCachedProfile} from '@lib/phantomchat/profile-cache';
+import attachCollapsedChatTooltip from '@components/sidebarLeft/collapsedChatTooltip';
 
 export const LEFT_COLUMN_ACTIVE_CLASSNAME = 'is-left-column-shown';
 
@@ -117,6 +118,7 @@ type SearchInitResult = {
 
 export class AppSidebarLeft extends SidebarSlider {
   private chatListContainer: HTMLElement;
+  private collapsedChatTooltip: ReturnType<typeof attachCollapsedChatTooltip>;
   private buttonsContainer: HTMLElement;
   private toolsBtn: HTMLElement;
   private backBtn: HTMLButtonElement;
@@ -154,6 +156,8 @@ export class AppSidebarLeft extends SidebarSlider {
     // this._selectTab(0); // make first tab as default
 
     this.chatListContainer = document.getElementById('chatlist-container');
+    // Collapsed list: hover an avatar to see its name + last-message line.
+    this.collapsedChatTooltip = attachCollapsedChatTooltip(this.sidebarEl, () => this.isCollapsed());
     this.inputSearch = new InputSearch({oldStyle: true});
     (this.inputSearch.input as HTMLInputElement).placeholder = ' ';
     const sidebarHeader = this.sidebarEl.querySelector('.item-main .sidebar-header');
@@ -431,6 +435,7 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   public onCollapsedChange(canShowCtrlFTip = false) {
+    this.collapsedChatTooltip?.hide();
     this.chatListContainer.parentElement.classList.toggle('fade', this.isCollapsed());
     this.chatListContainer.parentElement.classList.toggle('zoom-fade', !this.isCollapsed());
     appDialogsManager.xd.toggleAvatarUnreadBadges(this.isCollapsed(), undefined);

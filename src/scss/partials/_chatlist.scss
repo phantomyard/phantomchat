@@ -1004,3 +1004,52 @@ html:not([data-ui-theme]):not(.night) .phantom-activity {
     color: var(--primary-color);
   }
 }
+
+// Collapsed chat list hover bubble (collapsedChatTooltip.ts): title + one-line
+// last-message summary beside the avatar. Theme colours; both lines use the
+// chat list's subtitle size. Mounted on <body> with fixed coordinates.
+.collapsed-chat-tooltip {
+  --arrow-size: 6px;
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: .375rem .625rem;
+  border-radius: .625rem;
+  background-color: var(--surface-color);
+  color: var(--primary-text-color);
+  box-shadow: var(--menu-box-shadow);
+  font-size: var(--chatlist-subtitle-text-size);
+  line-height: calc(var(--chatlist-subtitle-text-size) + 6px);
+  pointer-events: none;
+  animation: collapsed-chat-tooltip-in .12s ease-out;
+
+  &:before {
+    content: "";
+    position: absolute;
+    top: calc(var(--arrow-y, 50%) - var(--arrow-size));
+    inset-inline-start: calc(var(--arrow-size) * -1 + 1px);
+    border: var(--arrow-size) solid transparent;
+    border-inline-start-width: 0;
+    border-inline-end-color: var(--surface-color);
+  }
+
+  &-title,
+  &-subtitle {
+    @include text-overflow();
+  }
+
+  &-title {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-subtitle {
+    color: var(--secondary-text-color);
+  }
+}
+
+@keyframes collapsed-chat-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
