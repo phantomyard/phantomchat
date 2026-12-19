@@ -43,6 +43,16 @@ describe('collapsed chat list hover bubble', () => {
     });
   });
 
+  it('leaves the hidden transport badge out of the title', () => {
+    const badge = document.createElement('span');
+    badge.className = 'p2p-badge p2p-badge--row';
+    badge.textContent = 'P2P';
+    row.querySelector('.row-title:not(.row-title-right)').append(badge);
+    row.querySelector('.peer-title').textContent = 'Kai';
+    expect(getCollapsedChatTooltipText(row).title).toBe('Kai');
+    expect(row.querySelector('.p2p-badge')).not.toBeNull();
+  });
+
   it('shows the bubble after hover when collapsed', () => {
     row.querySelector('.avatar').dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
     expect(bubble()).toBeNull();

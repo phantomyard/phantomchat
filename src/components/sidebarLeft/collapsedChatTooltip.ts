@@ -11,9 +11,18 @@
 const ROW_SELECTOR = '.chatlist-chat';
 const SHOW_DELAY = 250;
 const GAP = 8;
+const TITLE_BADGE_SELECTOR = '.p2p-badge';
 
 export function getCollapsedChatTooltipText(row: HTMLElement) {
-  const title = row.querySelector<HTMLElement>('.row-title:not(.row-title-right)')?.textContent?.trim() ?? '';
+  // The row title also holds the transport badge ("P2P"), whose text stays in
+  // textContent even while CSS hides it — read the title without it.
+  const titleEl = row.querySelector<HTMLElement>('.row-title:not(.row-title-right)');
+  let title = '';
+  if(titleEl) {
+    const copy = titleEl.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(TITLE_BADGE_SELECTOR).forEach((el) => el.remove());
+    title = copy.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
   const subtitle = row.querySelector<HTMLElement>('.row-subtitle:not(.row-subtitle-right)')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   return {title, subtitle};
 }
