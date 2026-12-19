@@ -589,7 +589,14 @@ export class AppSidebarLeft extends SidebarSlider {
     const resizeHandle = document.createElement('div');
     resizeHandle.classList.add('sidebar-resize-handle');
 
-    this.sidebarEl.append(rightBorder, resizeHandle);
+    // Collapsed column with folders above chats: the strip (and its layout
+    // toggle) cannot fit in the narrow bar, so without this there is no way
+    // back to the rail. Same spot and icon as the rail's own bottom toggle;
+    // CSS shows it only while collapsed with the rail off.
+    const collapsedLayoutToggle = ButtonIcon('rightpanel chatlist-collapsed-layout-toggle');
+    attachClickEvent(collapsedLayoutToggle, () => toggleFoldersSidebar());
+
+    this.sidebarEl.append(rightBorder, resizeHandle, collapsedLayoutToggle);
 
     const throttledSetToStorage = throttle((width: number) => {
       localStorage.setItem('sidebar-left-width', width + '');
