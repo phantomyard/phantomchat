@@ -14,8 +14,11 @@ vi.mock('@environment/finePointerSupport', () => ({default: () => h.fine}));
 
 import SwipeHandler from '@components/swipeHandler';
 
-function mouse(type: string, target: EventTarget, x: number) {
+function mouse(type: string, target: EventTarget, x: number, firesTouchEvents?: boolean) {
   const e = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: 10, button: 0});
+  if(firesTouchEvents !== undefined) {
+    Object.defineProperty(e, 'sourceCapabilities', {value: {firesTouchEvents}});
+  }
   target.dispatchEvent(e);
 }
 
@@ -76,11 +79,54 @@ describe('SwipeHandler on touchscreen laptops', () => {
     touch('touchstart', el, 100);
     touch('touchmove', document, 130);
     expect(swipes).toEqual([30]);
+    // a finger has no cursor: none is set, so none can stay stuck
+    expect(el.style.cursor).toBe('');
     // a touch drag does not follow the mouse
     mouse('mousemove', document, 300);
     expect(swipes).toEqual([30]);
     touch('touchend', document, 130);
     expect(resets).toBe(1);
+    expect(el.style.cursor).toBe('');
+  });
+
+  it('takes a real mouse drag right after a touch somewhere else', () => {
+    make();
+    const other = document.createElement('button');
+    document.body.append(other);
+    touch('touchstart', other, 400);
+    touch('touchend', other, 400);
+    vi.advanceTimersByTime(500);
+    mouse('mousedown', el, 100);
+    mouse('mousemove', document, 150);
+    expect(swipes).toEqual([50]);
+    expect(el.style.cursor).toBe('col-resize');
+    mouse('mouseup', document, 150);
+    expect(el.style.cursor).toBe('');
+    other.remove();
+  });
+
+  it('takes a real mouse drag at the tap spot once the ghost window has passed', () => {
+    make();
+    touch('touchstart', el, 100);
+    touch('touchend', el, 100);
+    vi.advanceTimersByTime(700);
+    mouse('mousedown', el, 100);
+    mouse('mousemove', document, 150);
+    expect(swipes).toEqual([50]);
+  });
+
+  it('trusts sourceCapabilities.firesTouchEvents when the browser gives it', () => {
+    make();
+    touch('touchstart', el, 100);
+    touch('touchend', el, 100);
+    mouse('mousedown', el, 100, true);
+    mouse('mousemove', document, 150);
+    expect(swipes).toEqual([]);
+    mouse('mouseup', document, 150);
+
+    mouse('mousedown', el, 100, false);
+    mouse('mousemove', document, 160);
+    expect(swipes).toEqual([60]);
   });
 
   it('ignores the compatibility mousedown right after a tap', () => {

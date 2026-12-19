@@ -55,19 +55,43 @@ const attachGlobalListenerTo = document;
 
 // Touchscreen laptops have a touchscreen AND a mouse/touchpad. A tap still
 // makes the browser fire compatibility mousedown/mouseup after touchend; those
-// must not start a second (mouse) gesture, so mouse starts this soon after a
-// touch are ignored.
-const GHOST_MOUSE_AFTER_TOUCH_MS = 1000;
-let LAST_TOUCH_AT = 0;
+// must not start a second (mouse) gesture. A compatibility mousedown lands
+// where the finger was, shortly after it, so only a mousedown close to the
+// last touch point AND soon after it is dropped: a real mouse press elsewhere
+// (finger-scroll the list, then grab the handle with the touchpad) still
+// starts a gesture. Chromium also tells us outright via
+// sourceCapabilities.firesTouchEvents, which wins when present.
+const GHOST_MOUSE_AFTER_TOUCH_MS = 600;
+const GHOST_MOUSE_RADIUS_PX = 30;
+let LAST_TOUCH: {at: number, x: number, y: number} = {at: 0, x: NaN, y: NaN};
 let touchClockInstalled = false;
 function installTouchClock() {
   if(touchClockInstalled) return;
   touchClockInstalled = true;
-  const stamp = () => LAST_TOUCH_AT = Date.now();
+  const stamp = (e: TouchEvent) => {
+    const point = e.changedTouches?.[0] ?? e.touches?.[0];
+    LAST_TOUCH = point ?
+      {at: Date.now(), x: point.clientX, y: point.clientY} :
+      {...LAST_TOUCH, at: Date.now()};
+  };
   const options: AddEventListenerOptions = {capture: true, passive: true};
-  for(const type of ['touchstart', 'touchend', 'touchcancel']) {
+  for(const type of ['touchstart', 'touchend', 'touchcancel'] as const) {
     attachGlobalListenerTo.addEventListener(type, stamp, options);
   }
+}
+
+export function isCompatibilityMouseDown(e: MouseEvent) {
+  const firesTouchEvents = (e as any).sourceCapabilities?.firesTouchEvents;
+  if(typeof(firesTouchEvents) === 'boolean') {
+    return firesTouchEvents;
+  }
+
+  if(Date.now() - LAST_TOUCH.at >= GHOST_MOUSE_AFTER_TOUCH_MS) {
+    return false;
+  }
+
+  return Math.abs(e.clientX - LAST_TOUCH.x) <= GHOST_MOUSE_RADIUS_PX &&
+    Math.abs(e.clientY - LAST_TOUCH.y) <= GHOST_MOUSE_RADIUS_PX;
 }
 
 const isTouchInput = (e: EE) => 'touches' in e || !!e.type?.startsWith('touch');
@@ -131,6 +155,8 @@ export default class SwipeHandler {
   private isMouseDown: boolean;
   // Input that started the current gesture: touch -> touchmove, else mousemove.
   private isTouchGesture: boolean;
+  // True while this handler owns setCursorTo's cursor; reset() clears it.
+  private cursorApplied: boolean;
   private tempId: number;
 
   private hadMove: boolean;
@@ -233,7 +259,7 @@ export default class SwipeHandler {
     this.cursor = cursor;
 
     if(!this.isTouchGesture && this.hadMove) {
-      this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
+      this.applyCursor();
     }
   }
 
@@ -278,8 +304,9 @@ export default class SwipeHandler {
 
     this.listenerSetter.removeManual(attachGlobalListenerTo, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
     this.listenerSetter.removeManual(attachGlobalListenerTo, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
-    if(!this.isTouchGesture) {
+    if(this.cursorApplied) {
       this.setCursorTo.style.cursor = '';
+      this.cursorApplied = false;
     }
 
     if(this.hadMove) {
@@ -292,11 +319,18 @@ export default class SwipeHandler {
     this.resetValues();
   };
 
+  private applyCursor() {
+    this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
+    this.cursorApplied = true;
+  }
+
   protected setHadMove(_e: EE) {
     if(!this.hadMove) {
       this.log('had move');
       this.hadMove = true;
-      this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
+      if(!this.isTouchGesture) {
+        this.applyCursor(); // a finger has no cursor to show
+      }
       this.onFirstSwipe?.(_e);
     }
   }
@@ -322,7 +356,7 @@ export default class SwipeHandler {
     }
 
     const isTouch = isTouchInput(_e);
-    if(!isTouch && _e.type === 'mousedown' && Date.now() - LAST_TOUCH_AT < GHOST_MOUSE_AFTER_TOUCH_MS) {
+    if(!isTouch && _e.type === 'mousedown' && isCompatibilityMouseDown(_e as MouseEvent)) {
       return; // the browser's compatibility mousedown after a tap
     }
 
