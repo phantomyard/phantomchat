@@ -9,6 +9,7 @@
 
 import cancelEvent from '@helpers/dom/cancelEvent';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
+import hasFinePointer from '@environment/finePointerSupport';
 import safeAssign from '@helpers/object/safeAssign';
 import contextMenuController from '@helpers/contextMenuController';
 import {Middleware} from '@helpers/middleware';
@@ -51,6 +52,25 @@ function getTouchCenter(a: Touch, b: Touch) {
 }
 
 const attachGlobalListenerTo = document;
+
+// Touchscreen laptops have a touchscreen AND a mouse/touchpad. A tap still
+// makes the browser fire compatibility mousedown/mouseup after touchend; those
+// must not start a second (mouse) gesture, so mouse starts this soon after a
+// touch are ignored.
+const GHOST_MOUSE_AFTER_TOUCH_MS = 1000;
+let LAST_TOUCH_AT = 0;
+let touchClockInstalled = false;
+function installTouchClock() {
+  if(touchClockInstalled) return;
+  touchClockInstalled = true;
+  const stamp = () => LAST_TOUCH_AT = Date.now();
+  const options: AddEventListenerOptions = {capture: true, passive: true};
+  for(const type of ['touchstart', 'touchend', 'touchcancel']) {
+    attachGlobalListenerTo.addEventListener(type, stamp, options);
+  }
+}
+
+const isTouchInput = (e: EE) => 'touches' in e || !!e.type?.startsWith('touch');
 
 let RESET_GLOBAL = false;
 contextMenuController.addEventListener('toggle', (visible) => {
@@ -109,6 +129,8 @@ export default class SwipeHandler {
   private setCursorTo: HTMLElement;
 
   private isMouseDown: boolean;
+  // Input that started the current gesture: touch -> touchmove, else mousemove.
+  private isTouchGesture: boolean;
   private tempId: number;
 
   private hadMove: boolean;
@@ -157,7 +179,12 @@ export default class SwipeHandler {
   }
 
   public setListeners() {
-    if(!IS_TOUCH_SUPPORTED) {
+    // Touch-only devices (phones) keep touch listeners only; plain desktops
+    // keep mouse only; a touchscreen laptop gets both, or its mouse and
+    // touchpad can't drag anything (e.g. the chat-list resize handle).
+    const listenMouse = !IS_TOUCH_SUPPORTED || hasFinePointer();
+
+    if(listenMouse) {
       // @ts-ignore
       this.listenerSetter.add(this.element)('mousedown', this.handleStart, this.listenerOptions);
       this.listenerSetter.add(attachGlobalListenerTo)('mouseup', this.reset);
@@ -165,7 +192,11 @@ export default class SwipeHandler {
       if(this.onZoom || this.onDoubleClick) {
         this.listenerSetter.add(this.element)('wheel', this.handleWheel, WHEEL_OPTIONS);
       }
-    } else {
+    }
+
+    if(IS_TOUCH_SUPPORTED) {
+      installTouchClock();
+
       if(this.withDelay) {
         attachContextMenuListener({
           element: this.element,
@@ -201,7 +232,7 @@ export default class SwipeHandler {
   public setCursor(cursor: SwipeHandler['cursor'] = '') {
     this.cursor = cursor;
 
-    if(!IS_TOUCH_SUPPORTED && this.hadMove) {
+    if(!this.isTouchGesture && this.hadMove) {
       this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
     }
   }
@@ -224,6 +255,7 @@ export default class SwipeHandler {
       this.yDown =
       this.eventUp =
       this.isMouseDown =
+      this.isTouchGesture =
       undefined;
 
     if(this.onZoom) {
@@ -244,10 +276,9 @@ export default class SwipeHandler {
       cancelEvent(e);
     } */
 
-    if(IS_TOUCH_SUPPORTED) {
-      this.listenerSetter.removeManual(attachGlobalListenerTo, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
-    } else {
-      this.listenerSetter.removeManual(attachGlobalListenerTo, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
+    this.listenerSetter.removeManual(attachGlobalListenerTo, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
+    this.listenerSetter.removeManual(attachGlobalListenerTo, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
+    if(!this.isTouchGesture) {
       this.setCursorTo.style.cursor = '';
     }
 
@@ -290,6 +321,11 @@ export default class SwipeHandler {
       return;
     }
 
+    const isTouch = isTouchInput(_e);
+    if(!isTouch && _e.type === 'mousedown' && Date.now() - LAST_TOUCH_AT < GHOST_MOUSE_AFTER_TOUCH_MS) {
+      return; // the browser's compatibility mousedown after a tap
+    }
+
     const e = getEvent(_e);
     if(![0, 1].includes(Math.max(0, e.button ?? 0))) {
       return;
@@ -325,8 +361,9 @@ export default class SwipeHandler {
     }
 
     this.isMouseDown = true;
+    this.isTouchGesture = isTouch;
 
-    if(this.withDelay && !IS_TOUCH_SUPPORTED) {
+    if(this.withDelay && !isTouch) {
       const options = {...MOUSE_MOVE_OPTIONS, once: true};
       const deferred = deferredPromise<void>();
       const cb = () => deferred.resolve();
@@ -349,7 +386,7 @@ export default class SwipeHandler {
     this.yDown = e.clientY;
     this.eventUp = e;
 
-    if(IS_TOUCH_SUPPORTED) {
+    if(isTouch) {
       // @ts-ignore
       this.listenerSetter.add(attachGlobalListenerTo)('touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
     } else {
@@ -398,7 +435,7 @@ export default class SwipeHandler {
     }
 
     const touches = (_e as any as TouchEvent).touches;
-    if(this.onZoom && this.initialDistance > 0 && touches.length === 2) {
+    if(this.onZoom && this.initialDistance > 0 && touches?.length === 2) {
       const endDistance = getDistance(touches[0], touches[1]);
       const touchCenter = getTouchCenter(touches[0], touches[1]);
       const dragOffsetX = touchCenter.x - this.initialTouchCenter.x;
