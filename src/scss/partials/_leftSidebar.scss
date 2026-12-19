@@ -100,7 +100,9 @@
 
       .btn-corner.btn-update {
         position: fixed !important;
-        left: calc(max(0px, (100vw - #{$large-screen}) / 2) + 12px) !important;
+        // The layout is never centred (.whole is max-width: 100%), so no
+        // (100vw - $large-screen) / 2 offset: it pushed these off the column.
+        left: 12px !important;
         z-index: 4;
       }
 
@@ -113,6 +115,12 @@
           width: calc(var(--sidebar-max-width) - var(--offset) - 1px);
         }
       }
+    }
+
+    // Folders above chats + collapsed: the strip is hidden, so this is the
+    // only way back to the rail. Mirrors the rail's bottom toggle position.
+    body:not(.has-folders-sidebar) &.is-collapsed:not(.has-open-tabs):not(.force-fixed) .chatlist-collapsed-layout-toggle {
+      display: flex;
     }
 
     &.is-collapsed:not(.has-real-tabs) {
@@ -130,7 +138,7 @@
           // collapsed column is 56px and the button container is 40px, so the
           // exact centre is (56 - 40) / 2 = 8px — otherwise the hamburger
           // sits 12px right of centre and overhangs the narrow bar.
-          left: calc(max(0px, (100vw - #{$large-screen}) / 2) + 8px) !important;
+          left: 8px !important;
         }
         .force-static {
           margin-left: 4px;
@@ -199,10 +207,10 @@
       position: fixed;
       top: 0;
       bottom: 0;
-      left: calc(max(0px, (100vw - #{$large-screen}) / 2) + var(--sidebar-collapsed-width)) !important;
+      left: var(--sidebar-collapsed-width) !important;
 
       body:not(.has-folders-sidebar) & {
-        left: calc(max(0px, (100vw - #{$large-screen}) / 2)) !important;
+        left: 0 !important;
       }
 
       z-index: 3;
@@ -261,6 +269,17 @@
 
   .sidebar-right-border {
     display: none;
+  }
+
+  .chatlist-collapsed-layout-toggle {
+    display: none;
+    position: absolute;
+    bottom: .5rem;
+    inset-inline-start: 8px;
+    z-index: 4;
+    align-items: center;
+    justify-content: center;
+    color: var(--folders-sidebar-item-color);
   }
 
   @include respond-to(not-handhelds) {

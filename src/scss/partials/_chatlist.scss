@@ -1004,3 +1004,95 @@ html:not([data-ui-theme]):not(.night) .phantom-activity {
     color: var(--primary-color);
   }
 }
+
+// Collapsed chat list hover bubble (collapsedChatTooltip.ts): title + one-line
+// last-message summary beside the avatar. Theme colours; both lines use the
+// chat list's subtitle size. Mounted on <body> with fixed coordinates.
+.collapsed-chat-tooltip {
+  --arrow-size: 6px;
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: .375rem .625rem;
+  border-radius: .625rem;
+  background-color: var(--surface-color);
+  color: var(--primary-text-color);
+  box-shadow: var(--menu-box-shadow);
+  font-size: var(--chatlist-subtitle-text-size);
+  line-height: calc(var(--chatlist-subtitle-text-size) + 6px);
+  pointer-events: none;
+  animation: collapsed-chat-tooltip-in .12s ease-out;
+
+  &:before {
+    content: "";
+    position: absolute;
+    top: calc(var(--arrow-y, 50%) - var(--arrow-size));
+    inset-inline-start: calc(var(--arrow-size) * -1 + 1px);
+    border: var(--arrow-size) solid transparent;
+    border-inline-start-width: 0;
+    border-inline-end-color: var(--surface-color);
+  }
+
+  &-title,
+  &-subtitle {
+    @include text-overflow();
+  }
+
+  &-title {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-subtitle {
+    color: var(--secondary-text-color);
+  }
+}
+
+@keyframes collapsed-chat-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+// Collapsed chat list status dot: on the avatar's top-right corner, clear of
+// the unread count (.avatar-badge, bottom-right). Pure CSS over state the row
+// already carries: blinking while the phantom is working (the subtitle's
+// "is working" line, dialog-typing-indicator.ts), solid while its Update
+// pill is showing (phantomUpdatePill.ts). Working wins over the update state.
+#column-left.is-collapsed:not(.has-open-tabs) .chatlist-chat {
+  &:has(.user-typing),
+  &:has(.phantom-update-pill:not(.hide)) {
+    &:after {
+      content: "";
+      position: absolute;
+      // Avatar spans 12px..44px in the 56px row: a 10px dot whose box sits
+      // on its top-right corner, 8px from the row top. The unread badge
+      // starts at 32px, so the two never touch.
+      right: calc(100% - 2.875rem);
+      top: .5rem;
+      width: .625rem;
+      height: .625rem;
+      border-radius: 50%;
+      background-color: var(--primary-color);
+      box-shadow: 0 0 0 2px var(--surface-color);
+      pointer-events: none;
+      z-index: 2;
+    }
+  }
+
+  &:has(.user-typing):after {
+    @include animation-level(2) {
+      animation: collapsed-chat-status-dot-blink 1s ease-in-out infinite;
+    }
+  }
+
+  &.has-group-call-icon:after {
+    display: none;
+  }
+}
+
+@keyframes collapsed-chat-status-dot-blink {
+  50% {
+    opacity: .2;
+  }
+}

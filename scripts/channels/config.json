@@ -99,8 +99,8 @@
     },
     "src/components/sidebarLeft/index.ts": {
       "stable": "20ecf8550de094f7d0cd8275896bf73bd1cb43e85c2f008429b7ef0c120acba4",
-      "preview": "5932d5d5afd8975ede0e1c050aebcbddc8eae8dffe03aea94e74478ab78d10e7",
-      "reason": "Registers the sidebar Messages search group and opts into searchMessageContent (#484). UI wiring only; every existing local-entity group is unchanged and the disabled global-search branch stays off."
+      "preview": "8ce6ed3035f7e8d17c1900898cfb735ccd5bf343f36c17a70f8cedd4d488ff36",
+      "reason": "Registers the sidebar Messages search group and opts into searchMessageContent (#484); wires the collapsed-rail avatar hover bubble and the bottom layout toggle when the folders rail is off. UI wiring only; no storage, schema or wire change."
     },
     "src/components/sidebarLeft/tabs/chatFolders.ts": {
       "stable": "bf0b1299a8cb72dba6074bbc76ba42f4ed4e6511ebb7c3b5d18233b50aa7bbc3",
@@ -1396,6 +1396,11 @@
       "stable": "absent",
       "preview": "b72a8d3bf4769a2e2f8a1be08b55764336edd9049e790a5e87fa24f6bf52110f",
       "reason": "New: ROW_CONTROL_ATTRIBUTE + isRowControlTarget, used by setListClickListener to leave presses on row controls (the Update pill) alone. Pure DOM helper; no storage, schema or wire change."
+    },
+    "src/components/sidebarLeft/collapsedChatTooltip.ts": {
+      "stable": "absent",
+      "preview": "069fc14f0f5ef3e4987837e53736ca79b773bb10e96cb0b2ca1a7ab65ca34f09",
+      "reason": "New: hover bubble (title without the P2P badge + one-line last message) for collapsed chat/group/session avatars. Reads already-loaded dialog/peer state only; no storage, schema or wire change."
     }
   }
 }
