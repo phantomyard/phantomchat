@@ -21,9 +21,11 @@ describe('batch 9: the hamburger is centred in the collapsed 56px bar', () => {
     // Collapsed column 56px, .sidebar-header__btn-container 40px, so the
     // exact centre is (56 - 40) / 2 = 8px. The previous 20px was the 80px
     // column's centre and left the button 12px right of centre, overhanging
-    // the narrow bar.
+    // the narrow bar. .whole is full-width, so no (100vw - large-screen)/2
+    // offset: that drifted the button right on windows wider than 1680px.
     const rule = scss.slice(scss.indexOf('.sidebar-header.main-search-sidebar-header .sidebar-header__btn-container:not(.force-static) {'));
-    expect(rule).toContain('left: calc(max(0px, (100vw - #{$large-screen}) / 2) + 8px) !important;');
+    expect(rule).toContain('left: 8px !important;');
+    expect(rule.slice(0, rule.indexOf('}'))).not.toContain('100vw');
     expect(rule).not.toContain('+ 20px) !important;');
   });
 
