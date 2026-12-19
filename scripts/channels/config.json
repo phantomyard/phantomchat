@@ -1404,7 +1404,7 @@
     },
     "src/components/swipeHandler.ts": {
       "stable": "6554e01af223c1cd6d49b7e8de212d22176b323b13d1004060e88b2f7f95e0d5",
-      "preview": "c38fad3f44c90b1edb34f575799b7e01ebed66bd96f00f6445e6eb78e36bec88",
+      "preview": "31750b326bf74a7515df8a9d9ee4acbf0b240ab9bb0602257a50567e401321eb",
       "reason": " Hybrid touch+mouse laptops: SwipeHandler also binds mouse events when any-pointer:fine (finePointerSupport), per-gesture touch detection, ghost-mousedown guard. Input handling only; no persisted state, schema or protocol changes. Independent exact-head review required."
     },
     "src/environment/finePointerSupport.ts": {
