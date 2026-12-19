@@ -142,7 +142,7 @@ export default class PhantomUpdatePill {
         getLatestPhantombotVersions()
       ]);
       if(generation !== this.generation) return;
-      this.toggle(shouldShowUpdatePill({
+      const show = shouldShowUpdatePill({
         isPhantom: kind === 'phantom',
         isProvider: kind === 'provider',
         profile,
@@ -150,7 +150,17 @@ export default class PhantomUpdatePill {
         ownPubkey: (window as {__phantomchatOwnPubkey?: string}).__phantomchatOwnPubkey,
         latest,
         pending: isUpdatePending(pubkey, profile)
-      }));
+      });
+      this.toggle(show);
+      // The saved profile says "outdated", but it may simply be old: the
+      // phantom could have updated and republished since we last read it
+      // (chat-list rows otherwise only re-read it when the chat is opened).
+      // Re-read it from the relays; a newer profile fires
+      // phantomchat_peer_profile_updated and this pill re-judges itself.
+      // Not forced, so the profile cache's per-pubkey cooldown (5 min) and
+      // in-flight dedup hold: at most one relay query per phantom per 5 min,
+      // however many rows and headers show it.
+      if(show) void refreshPeerProfileFromRelays(pubkey, this.peerId).catch(() => {});
     } catch{
       if(generation === this.generation) this.toggle(false);
     }
