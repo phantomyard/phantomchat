@@ -120,7 +120,7 @@ export function shouldShowUpdatePill(input: UpdatePillInput): boolean {
 const REPO = 'phantomyard/phantombot';
 export const LATEST_CACHE_KEY = 'phantomchat-phantombot-latest';
 export const PENDING_CACHE_KEY = 'phantomchat-update-pending';
-const LATEST_TTL_MS = 60 * 60 * 1000;
+export const LATEST_TTL_MS = 60 * 60 * 1000;
 const LATEST_RETRY_MS = 10 * 60 * 1000;
 
 interface LatestCache extends LatestPhantombotVersions {
@@ -194,6 +194,17 @@ let inFlight: Promise<LatestPhantombotVersions> | null = null;
 let lastFailureAt = 0;
 
 /**
+ * Told when a fetch brings a different newest release than the one we had,
+ * so every mounted pill re-judges itself: a long-lived chat-list row decided
+ * once, against the old release, and nothing else would ask it again.
+ */
+const latestListeners = new Set<() => void>();
+export function onLatestVersionsChanged(cb: () => void): () => void {
+  latestListeners.add(cb);
+  return () => latestListeners.delete(cb);
+}
+
+/**
  * Stable = GitHub's `/releases/latest` (promote.yml moves it; a rollback moves
  * it back), used only when it is a phantombot `vX.Y.Z` tag — the same rule the
  * fleet's own updater applies. Preview = the newest non-draft `vX.Y.Z` in the
@@ -239,8 +250,10 @@ export async function getLatestPhantombotVersions(now = Date.now(), fetchImpl?: 
   if(lastFailureAt && now - lastFailureAt < LATEST_RETRY_MS) return cached ?? {};
   if(inFlight) return inFlight;
   inFlight = fetchLatestFromGitHub(fetchImpl).then((latest) => {
+    const changed = cached?.stable !== latest.stable || cached?.preview !== latest.preview;
     latestMemo = {...latest, fetchedAt: now};
     scheduleFlush();
+    if(changed) latestListeners.forEach((cb) => cb());
     return latest;
   }, (): LatestPhantombotVersions => {
     lastFailureAt = now;
@@ -280,6 +293,7 @@ export function isUpdatePending(botHex: string, profile: NostrProfile | null, no
 }
 
 export function _resetLatestForTests(): void {
+  latestListeners.clear();
   inFlight = null;
   lastFailureAt = 0;
   latestMemo = null;
