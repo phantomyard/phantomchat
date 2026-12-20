@@ -43,6 +43,61 @@ const livePills = new Set<PhantomUpdatePill>();
  */
 const profileMemo = new Map<string, NostrProfile | null>();
 
+/**
+ * Stale-profile re-reads, ONE chain per phantom however many pills show it.
+ * A pill's first re-read can be swallowed by the profile cache's 5-minute
+ * per-pubkey cooldown (another consumer just queried) or return the same old
+ * profile, and nothing else would ask again: so while any mounted pill still
+ * says "outdated", re-read once more after the cooldown has certainly
+ * expired, at most STALE_RETRY_MAX times. Never forced, so the cache's
+ * cooldown and in-flight dedup still hold. Cancelled when no pill for that
+ * phantom is showing (it came current, was pressed, or every pill unmounted).
+ */
+const STALE_RETRY_MS = 5 * 60_000 + 5_000;
+const STALE_RETRY_MAX = 6;
+const staleRetries = new Map<string, {timer: number | null, left: number}>();
+
+function outdatedPillShown(pubkey: string): PhantomUpdatePill | undefined {
+  for(const pill of livePills) {
+    if(pill.currentPubkey === pubkey && pill.isShown) return pill;
+  }
+}
+
+function requestStaleReread(pubkey: string, peerId: PeerId): void {
+  void refreshPeerProfileFromRelays(pubkey, peerId).catch(() => {});
+  if(!staleRetries.has(pubkey)) scheduleStaleRetry(pubkey, STALE_RETRY_MAX);
+}
+
+function scheduleStaleRetry(pubkey: string, left: number): void {
+  const entry = {timer: null as number | null, left};
+  staleRetries.set(pubkey, entry);
+  // Out of retries: keep the entry so remounts in the meantime don't restart
+  // the chain; it goes when the last pill for this phantom hides.
+  if(left <= 0) return;
+  entry.timer = window.setTimeout(() => {
+    entry.timer = null;
+    if(staleRetries.get(pubkey) !== entry) return;
+    const pill = outdatedPillShown(pubkey);
+    if(!pill) {
+      staleRetries.delete(pubkey);
+      return;
+    }
+    void refreshPeerProfileFromRelays(pubkey, pill.currentPeerId).catch(() => {}).then(() => {
+      if(staleRetries.get(pubkey) !== entry) return;
+      if(outdatedPillShown(pubkey)) scheduleStaleRetry(pubkey, left - 1);
+      else staleRetries.delete(pubkey);
+    });
+  }, STALE_RETRY_MS);
+}
+
+function cancelStaleRetryIfUnused(pubkey: string | null): void {
+  if(!pubkey || outdatedPillShown(pubkey)) return;
+  const entry = staleRetries.get(pubkey);
+  if(!entry) return;
+  if(entry.timer !== null) clearTimeout(entry.timer);
+  staleRetries.delete(pubkey);
+}
+
 let profileListening = false;
 function listenForProfiles(): void {
   if(profileListening) return;
@@ -101,6 +156,14 @@ export default class PhantomUpdatePill {
     return this.pubkey;
   }
 
+  public get currentPeerId(): PeerId {
+    return this.peerId;
+  }
+
+  public get isShown(): boolean {
+    return !this.element.classList.contains('hide');
+  }
+
   public onProfileUpdated(pubkey: string | undefined): void {
     if(pubkey && pubkey === this.pubkey) void this.refresh();
   }
@@ -110,14 +173,15 @@ export default class PhantomUpdatePill {
     ++this.generation;
     this.clearTimers();
     livePills.delete(this);
+    cancelStaleRetryIfUnused(this.pubkey);
   }
 
   public async setPeerId(peerId: PeerId): Promise<void> {
     const generation = ++this.generation;
     this.clearTimers();
     this.peerId = peerId;
-    this.pubkey = null;
     this.toggle(false);
+    this.pubkey = null;
     const id = Number(peerId);
     if(!isP2PPeerId(id) || isGroupPeer(id)) return;
     let pubkey: string | null = null;
@@ -159,8 +223,9 @@ export default class PhantomUpdatePill {
       // phantomchat_peer_profile_updated and this pill re-judges itself.
       // Not forced, so the profile cache's per-pubkey cooldown (5 min) and
       // in-flight dedup hold: at most one relay query per phantom per 5 min,
-      // however many rows and headers show it.
-      if(show) void refreshPeerProfileFromRelays(pubkey, this.peerId).catch(() => {});
+      // however many rows and headers show it. That first read can be
+      // swallowed by the cooldown, so a shared, bounded retry follows it.
+      if(show) requestStaleReread(pubkey, this.peerId);
     } catch{
       if(generation === this.generation) this.toggle(false);
     }
@@ -192,6 +257,7 @@ export default class PhantomUpdatePill {
 
   private toggle(show: boolean): void {
     this.element.classList.toggle('hide', !show);
+    if(!show) cancelStaleRetryIfUnused(this.pubkey);
   }
 
   private clearTimers(): void {
@@ -224,5 +290,7 @@ export function mountChatListUpdatePill(
 export function _resetPillsForTests(): void {
   livePills.clear();
   profileMemo.clear();
+  staleRetries.forEach((e) => e.timer !== null && clearTimeout(e.timer));
+  staleRetries.clear();
   profileListening = false;
 }
