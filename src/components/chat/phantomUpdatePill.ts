@@ -20,7 +20,9 @@ import {
   getLatestPhantombotVersions,
   hydrateUpdateCaches,
   isUpdatePending,
+  LATEST_TTL_MS,
   markUpdatePending,
+  onLatestVersionsChanged,
   PENDING_MS,
   phantombotBlock,
   shouldShowUpdatePill
@@ -99,6 +101,7 @@ function cancelStaleRetryIfUnused(pubkey: string | null): void {
 }
 
 let profileListening = false;
+let stopLatestListening: (() => void) | null = null;
 function listenForProfiles(): void {
   if(profileListening) return;
   profileListening = true;
@@ -107,6 +110,28 @@ function listenForProfiles(): void {
     profileMemo.set(pubkey, profile ?? null);
     livePills.forEach((pill) => pill.onProfileUpdated(pubkey));
   });
+  // A new release: every pill re-judges, not only the ones mounted after it.
+  stopLatestListening = onLatestVersionsChanged(() => livePills.forEach((pill) => pill.onLatestChanged()));
+}
+
+/**
+ * While any pill is mounted, ask for the newest release once per cache
+ * lifetime. The answer comes from memory until it expires, so this is at most
+ * one GitHub fetch an hour; a changed answer re-judges every pill. Without it
+ * a chat-list row left on screen never learns of a release unless a header or
+ * the Contacts tab happens to fetch one.
+ */
+const LATEST_POLL_MS = LATEST_TTL_MS + 5_000;
+let latestPoll: number | null = null;
+function syncLatestPoll(): void {
+  if(livePills.size && latestPoll === null) {
+    latestPoll = window.setInterval((): void => {
+      void getLatestPhantombotVersions().catch((): void => {});
+    }, LATEST_POLL_MS);
+  } else if(!livePills.size && latestPoll !== null) {
+    clearInterval(latestPoll);
+    latestPoll = null;
+  }
 }
 
 function cachedProfile(pubkey: string): NostrProfile | null {
@@ -150,6 +175,7 @@ export default class PhantomUpdatePill {
     }, {listenerSetter: options.inList ? undefined : listenerSetter});
     livePills.add(this);
     listenForProfiles();
+    syncLatestPoll();
   }
 
   public get currentPubkey(): string | null {
@@ -168,11 +194,16 @@ export default class PhantomUpdatePill {
     if(pubkey && pubkey === this.pubkey) void this.refresh();
   }
 
+  public onLatestChanged(): void {
+    if(this.pubkey) void this.refresh();
+  }
+
   /** Stop the post-/update re-reads (the row or header went away). */
   public destroy(): void {
     ++this.generation;
     this.clearTimers();
     livePills.delete(this);
+    syncLatestPoll();
     cancelStaleRetryIfUnused(this.pubkey);
   }
 
@@ -289,8 +320,11 @@ export function mountChatListUpdatePill(
 
 export function _resetPillsForTests(): void {
   livePills.clear();
+  syncLatestPoll();
   profileMemo.clear();
   staleRetries.forEach((e) => e.timer !== null && clearTimeout(e.timer));
   staleRetries.clear();
   profileListening = false;
+  stopLatestListening?.();
+  stopLatestListening = null;
 }
