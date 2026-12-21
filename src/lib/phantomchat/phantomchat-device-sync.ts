@@ -412,14 +412,19 @@ export async function initDeviceSync(pubkey: string): Promise<void> {
 export async function publishActiveDigest(opts?: {force?: boolean}): Promise<void> {
   const peer = activePeerPubkey;
   if(!peer || !ownPubkey) return;
+  // A teardown while this run is suspended (logout mid-read) clears the
+  // identity and the device id: never publish for an account we left.
+  const myEpoch = epoch;
   try {
     const pool = (window as any).__phantomchatChatAPI?.relayPool;
     if(!pool?.isConnected?.() || typeof pool.publishSelfDigest !== 'function') return;
 
     const {getMessageStore} = await import('./message-store');
+    if(epoch !== myEpoch) return;
     const store = getMessageStore();
     const conv = store.getConversationId(ownPubkey, peer);
     const {count, latestId} = await store.getConversationDigest(conv);
+    if(epoch !== myEpoch) return;
 
     // Nothing to advertise for an empty conversation.
     if(count === 0) return;
@@ -429,6 +434,7 @@ export async function publishActiveDigest(opts?: {force?: boolean}): Promise<voi
     if(!opts?.force && lastPublishedDigest.get(conv) === key) return;
 
     await pool.publishSelfDigest({deviceId, conv, count, latestId});
+    if(epoch !== myEpoch) return;
     lastPublishedDigest.set(conv, key);
     console.log(`${LOG_PREFIX} → digest ${conv.slice(0, 12)}… count=${count}`);
   } catch(err) {

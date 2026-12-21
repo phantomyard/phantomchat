@@ -63,8 +63,15 @@ export function clearConversationKeyCache(): void {
     inner.clear();
   }
   clearRegistry.clear();
-  // Also wipe the v2 symmetric key cache
+  // Also wipe the v2 symmetric key cache — and orphan any derivation still in
+  // flight (a warm, an importKey awaiting), so none of them re-adds a key of
+  // the identity that was just cleared. The deferred warm and the memoized
+  // own public keys go too.
+  symmetricKeyCacheGeneration++;
   symmetricKeyCache.clear();
+  deferredWarm = null;
+  deferredWarmRun = Promise.resolve();
+  localPublicKeys = new WeakMap();
 }
 
 // ==================== PhantomChat Protocol v2 — Symmetric Key Cache ====================
@@ -78,6 +85,33 @@ export function clearConversationKeyCache(): void {
  * Entries are also evicted on identity change (logout clears the whole map).
  */
 const symmetricKeyCache: Map<string, CryptoKey> = new Map();
+
+/** Bumped by clearConversationKeyCache(): a derivation that started before the
+ * clear must not store its key after it. */
+let symmetricKeyCacheGeneration = 0;
+
+/** Peers the main-thread cache is derived for the first time unwrapV2 needs
+ * it (deferSymmetricKeyWarm), and that derivation once it runs. */
+let deferredWarm: {localSk: Uint8Array; peers: string[]} | null = null;
+let deferredWarmRun: Promise<void> = Promise.resolve();
+
+/**
+ * x-only public key of a local secret key, memoized per key buffer: each
+ * derivation is a full secp256k1 point multiplication, and a warm asks for it
+ * once per known peer, an unwrap once per message. Keyed by the buffer's
+ * identity — never by its bytes, which would put the secret in a string (see
+ * conversationKeyCache) — and dropped by clearConversationKeyCache(). A buffer
+ * zeroed on logout is never served from the memo: it derives (and throws) as
+ * it always did.
+ */
+let localPublicKeys: WeakMap<Uint8Array, string> = new WeakMap();
+function localPublicKey(sk: Uint8Array): string {
+  let pub = localPublicKeys.get(sk);
+  if(pub !== undefined && !sk.every((byte) => byte === 0)) return pub;
+  pub = getPublicKey(sk);
+  localPublicKeys.set(sk, pub);
+  return pub;
+}
 
 /**
  * Derive or retrieve a cached AES-256-GCM symmetric key for a peer.
@@ -95,7 +129,7 @@ export async function getSymmetricKey(
   peerPubHex: string
 ): Promise<{raw: Uint8Array; key: CryptoKey}> {
   // Cache key: sorted pair of pubkeys (ECDH is commutative, so ECDH(skA, pkB) == ECDH(skB, pkA))
-  const localPubHex = getPublicKey(localSk);
+  const localPubHex = localPublicKey(localSk);
   const cacheKey = localPubHex < peerPubHex ? `${localPubHex}:${peerPubHex}` : `${peerPubHex}:${localPubHex}`;
 
   // Check if we have a CryptoKey cached (most common path)
@@ -120,12 +154,15 @@ export async function getSymmetricKey(
   const rawKey = hkdf(sha256, sharedSecretX, undefined, info, 32);
 
   // Import as AES-GCM CryptoKey (extractable so we can cache raw bytes if needed later)
+  const generation = symmetricKeyCacheGeneration;
   const key = await crypto.subtle.importKey(
     'raw', rawKey, {name: 'AES-GCM', length: 256}, true,
     ['encrypt', 'decrypt']
   );
 
-  symmetricKeyCache.set(cacheKey, key);
+  // Cleared meanwhile (logout): hand the key to this caller, keep it out of
+  // the cache.
+  if(generation === symmetricKeyCacheGeneration) symmetricKeyCache.set(cacheKey, key);
   return {raw: rawKey, key};
 }
 
@@ -135,7 +172,8 @@ export async function getSymmetricKey(
  * even though the sender used ephemeral envelope signing (event.pubkey is a
  * throwaway key, so we can't derive from the event alone).
  *
- * Each peer is one ECDH + HKDF + importKey (~2ms). For 50 peers ≈ 100ms.
+ * Each peer is one ECDH + HKDF + importKey (~2ms on a desktop, several times
+ * that on a phone).
  */
 export async function warmSymmetricKeyCache(
   localSk: Uint8Array,
@@ -144,6 +182,18 @@ export async function warmSymmetricKeyCache(
   await Promise.all(
     peerPubHexes.map((peerPubHex) => getSymmetricKey(localSk, peerPubHex))
   );
+}
+
+/**
+ * Warm the cache for these peers only when unwrapV2 first needs it.
+ *
+ * The main thread's cache backs only the fallback unwrap (worker timeout, no
+ * worker): the unwrap worker keeps its own. Deriving it up front was a
+ * synchronous ECDH per contact on every launch (~250 ms of long task on a
+ * phone with 40 contacts) for a cache a healthy worker never reads.
+ */
+export function deferSymmetricKeyWarm(localSk: Uint8Array, peerPubHexes: string[]): void {
+  deferredWarm = {localSk, peers: peerPubHexes};
 }
 
 /**
@@ -371,7 +421,14 @@ export async function unwrapV2(
   // real sender. We can't use it for key derivation. Instead, try all cached
   // symmetric keys until one decrypts successfully (AES-GCM auth tag rejects
   // wrong keys instantly). The cache key is the sorted pubkey pair, so after
-  // decrypt we verify rumor.pubkey matches one of them.
+  // decrypt we verify rumor.pubkey matches one of them. A deferred warm
+  // runs now (once; concurrent unwraps share it).
+  if(deferredWarm) {
+    const {localSk, peers} = deferredWarm;
+    deferredWarm = null;
+    deferredWarmRun = warmSymmetricKeyCache(localSk, peers).catch((): void => {});
+  }
+  await deferredWarmRun;
   const result = await decryptWithAnyCachedKey(event.content);
   if(!result) {
     throw new GiftWrapVerificationError(
@@ -386,7 +443,7 @@ export async function unwrapV2(
   // party in the shared-key pair) or our own pubkey for a genuine self-send.
   // Binding to just the counterparty (not "either key") closes the window
   // where a contact could craft rumor.pubkey = myPubkey for self-attribution.
-  const myPubHex = getPublicKey(_recipientSk);
+  const myPubHex = localPublicKey(_recipientSk);
   const [pk1, pk2] = cacheKey.split(':');
   const counterparty = pk1 === myPubHex ? pk2 : pk1;
   if(rumor.pubkey !== counterparty && rumor.pubkey !== myPubHex) {

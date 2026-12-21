@@ -11,6 +11,7 @@ import {drawCircleFromStart} from '@helpers/canvas/drawCircle';
 import roundRect from '@helpers/canvas/roundRect';
 import Shimmer from '@helpers/canvas/shimmer';
 import customProperties from '@helpers/dom/customProperties';
+import isBootSplashCovering from '@helpers/dom/isBootSplashCovering';
 import easeInOutSine from '@helpers/easing/easeInOutSine';
 import liteMode from '@helpers/liteMode';
 import mediaSizes from '@helpers/mediaSizes';
@@ -21,6 +22,9 @@ export default class DialogsPlaceholder {
   private shimmer: Shimmer;
   private tempId: number;
   private detachTime: number;
+  /** A frame the boot splash made us skip: the loop below draws it once the
+   * splash lifts even when animations are off (no per-frame redraw then). */
+  private frameOwed: boolean;
 
   private length: number;
   private dialogHeight: number;
@@ -220,6 +224,22 @@ export default class DialogsPlaceholder {
   }
 
   private renderFrame() {
+    // Under the boot splash nobody sees the skeleton, and each frame of it is
+    // a full-screen canvas redraw plus its compositor commit — on the very
+    // frames the first chat list is being built (on a phone, the slowest part
+    // of the launch). Draw nothing until the splash lifts; a skeleton the list
+    // already replaced goes away without its fade-out.
+    if(isBootSplashCovering()) {
+      if(this.detachTime) {
+        this.remove();
+      } else {
+        this.frameOwed = true;
+      }
+
+      return;
+    }
+
+    this.frameOwed = false;
     this.shimmer.on();
     this.renderDetachAnimationFrame();
   }
@@ -259,7 +279,7 @@ export default class DialogsPlaceholder {
       }
 
       // ! should've removed the loop if animations are disabled
-      if(liteMode.isAvailable('animations')) {
+      if(liteMode.isAvailable('animations') || this.frameOwed) {
         this.renderFrame();
       }
 

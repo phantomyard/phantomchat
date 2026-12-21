@@ -397,6 +397,87 @@ describe('message-loss recovery', () => {
     });
   });
 
+  describe('a deep backlog drains without waiting for the next poll', () => {
+    it('re-walks at once while the cursor moves, and stops when it stalls', async() => {
+      const t0 = 1_800_000_000;
+      vi.useFakeTimers();
+      vi.setSystemTime(t0 * 1000);
+
+      const onMessage = vi.fn();
+      const pool = new NostrRelayPool({relays: [...RELAYS], onMessage});
+      await pool.initialize();
+      pool.subscribeMessages();
+
+      const relay = mockRelayInstances[0];
+      relay.stored.push(makeMsg('rumor-newest', t0 + 900));
+      relay.truncateAt = t0 + 500;
+      await (pool as any).backfillRecent();
+      relay.pagedCalls.length = 0;
+
+      // Cursor moved (none → t0+500): the next walk runs on the next turn of
+      // the event loop, not BACKFILL_POLL_INTERVAL_MS later.
+      relay.stored.push(makeMsg('rumor-older', t0 + 300));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(relay.pagedCalls[0]?.until).toBe(t0 + 500);
+      expect((pool as any).backfillGapOpen).toBe(false);
+
+      // Closed gap: nothing more is scheduled before the poll.
+      relay.pagedCalls.length = 0;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(relay.pagedCalls).toHaveLength(0);
+    });
+
+    it('the startup walk truncating at boot drains at once too', async() => {
+      const t0 = 1_800_000_000;
+      vi.useFakeTimers();
+      vi.setSystemTime(t0 * 1000);
+
+      // The FIRST walk is the boot walk (initialize → backfill()): truncate it.
+      const original = MockNostrRelayClass.prototype.getMessagesPaged;
+      const spy = vi.spyOn(MockNostrRelayClass.prototype, 'getMessagesPaged')
+      .mockImplementationOnce(function(this: any, since?: number, until?: number) {
+        this.stored.push(makeMsg('rumor-newest', t0 + 900));
+        this.truncateAt = t0 + 500;
+        return original.call(this, since, until);
+      });
+
+      const pool = new NostrRelayPool({relays: [RELAYS[0]], onMessage: vi.fn()});
+      await pool.initialize();
+      pool.subscribeMessages();
+      await (pool as any).startupWalk;
+      expect((pool as any).backfillGapOpen).toBe(true);
+
+      const relay = mockRelayInstances[0];
+      relay.pagedCalls.length = 0;
+      relay.stored.push(makeMsg('rumor-older', t0 + 300));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(relay.pagedCalls[0]?.until).toBe(t0 + 500);
+      expect((pool as any).backfillGapOpen).toBe(false);
+      spy.mockRestore();
+    });
+
+    it('a walk truncated at the SAME cursor waits for the poll (never spins)', async() => {
+      const t0 = 1_800_000_000;
+      vi.useFakeTimers();
+      vi.setSystemTime(t0 * 1000);
+
+      const pool = new NostrRelayPool({relays: [...RELAYS], onMessage: vi.fn()});
+      await pool.initialize();
+      pool.subscribeMessages();
+
+      const relay = mockRelayInstances[0];
+      relay.truncateAt = t0 + 500;
+      await (pool as any).backfillRecent();
+      relay.truncateAt = t0 + 500;
+      await vi.advanceTimersByTimeAsync(1);
+      relay.pagedCalls.length = 0;
+      relay.truncateAt = t0 + 500;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(relay.pagedCalls).toHaveLength(0);
+      expect((pool as any).backfillGapOpen).toBe(true);
+    });
+  });
+
   // Review finding (Robert, re-review of 70920c9): the gap machinery recomputed
   // its state from scratch each tick, so "no relay reported truncation" was read
   // as "the range is exhausted". It is equally what a tick that LEARNED NOTHING

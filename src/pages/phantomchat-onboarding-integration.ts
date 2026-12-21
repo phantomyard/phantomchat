@@ -14,7 +14,7 @@ import {isConversationSelected} from '@lib/phantomchat/selected-conversation';
 
 import App from '../config/app';
 import {loadEncryptedIdentity, loadBrowserKey, decryptKeys} from '../lib/phantomchat/key-storage';
-import {importFromStored} from '../lib/phantomchat/nostr-identity';
+import {importStoredAccount} from '../lib/phantomchat/nostr-identity';
 import {PhantomChatBridge} from '../lib/phantomchat/phantomchat-bridge';
 import {PhantomChatOnboarding} from './phantomchat/onboarding';
 import {ChatAPI} from '../lib/phantomchat/chat-api';
@@ -36,6 +36,7 @@ import {createContactsAdapter, CONTACTS_SYNC_D_TAG, CONTACTS_SYNC_VERSION, CONTA
 import {createGroupsAdapter, mergeGroupsMaps, needsGroupMaterialization, GROUPS_SYNC_D_TAG, GROUPS_SYNC_VERSION, GROUPS_SYNC_ACCEPTED_VERSIONS, type GroupsLocalAdapter} from '@lib/phantomchat/groups-sync-adapter';
 import {createReadStateAdapter, mergeReadStateMaps, READ_STATE_SYNC_D_TAG, READ_STATE_SYNC_VERSION, READ_STATE_SYNC_ACCEPTED_VERSIONS} from '@lib/phantomchat/read-state-sync-adapter';
 import {markChatListReady, whenChatListReady} from '@lib/phantomchat/phantomchat-ready-gate';
+import {watchChatListPaint} from '@lib/phantomchat/chat-list-paint';
 import {enableSessionSync, createGroupsReconciler, setGroupsSyncStatus, settleGroupsSyncPeers, onSessionSyncCleanup, markGroupsSyncStale, markChatSyncStale, setChatSyncStatus} from '@lib/phantomchat/session-sync-state';
 import {withStableSessionList} from '@lib/phantomchat/session-sync-ui';
 import {registerSyncPublisher, registerSyncNudgeHandler} from '@lib/phantomchat/phantomchat-sync-triggers';
@@ -92,18 +93,18 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
 
     try {
       // --- Load & decrypt identity ---
-      const record = await loadEncryptedIdentity();
+      const [record, browserKey] = await Promise.all([loadEncryptedIdentity(), loadBrowserKey()]);
       if(!record) {
         console.error('[PhantomChatOnboardingIntegration] no identity in callback');
         return;
       }
-      const browserKey = await loadBrowserKey();
       if(!browserKey) {
         console.error('[PhantomChatOnboardingIntegration] browser key missing');
         return;
       }
       const {seed, nsec} = await decryptKeys(record.iv, record.encryptedKeys, browserKey);
-      const identity = importFromStored({seed, nsec});
+      // nsec fast path, verified against the account's npub (no PBKDF2 per boot).
+      const identity = importStoredAccount({seed, nsec}, record.npub);
 
       // Populate phantomchatIdentity store
       rootScope.dispatchEvent('phantomchat_identity_loaded', {
@@ -114,25 +115,20 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
       });
 
       // --- Initialize bridge ---
-      bootProgress?.(6, 8, 'Connecting to relays');
+      bootProgress?.(6, 8, 'Loading chats');
       const bridge = PhantomChatBridge.getInstance();
       // The decrypted keys ride along so the shared transport's one identity
       // load skips the redundant PBKDF2 (#262 — the bridge acquires the pool
       // first, so ChatAPI's own preloadedIdentity never fires here).
       await bridge.init(identity.publicKey, identity.privateKey);
 
-      // Give the relay pool a short, capped window to actually subscribe so
-      // the progress bar reflects real relay connectivity. whenSubscribed has
-      // its own hard ceiling and never rejects, but the try/catch keeps the
-      // boot path immune even if that guarantee ever changes — worst case we
-      // lose at most 5s of splash time on a dead network.
-      try {
-        await bridge.getRelayPool()?.whenSubscribed(5000);
-      } catch(err) {
-        console.warn('[PhantomChatOnboardingIntegration] relay subscribe wait skipped:', err);
-      }
+      // Local-first boot: the relays connect in the background and nothing on
+      // the way to the chat list waits for them — it paints from IndexedDB and
+      // the header reports the connection (ConnectionStatusComponent).
 
-      // Publish NIP-65 relay list
+      // Publish NIP-65 relay list. The pool is still initializing here: it
+      // keeps the request and sends it at the end of its own initialize()
+      // (NostrRelayPool.publishNip65), as before.
       try {
         const privKeyBytes = new Uint8Array(identity.privateKey.match(/.{2}/g)!.map(b => parseInt(b, 16)));
         bridge.publishNip65(privKeyBytes);
@@ -183,13 +179,6 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
       console.log('[PhantomChatOnboardingIntegration] Virtual MTProto Server registered');
 
       // --- Import chat page (loads the module graph incl. phantomchatIdentity store) ---
-      // NOTE: phase 7/8 'Loading chats' is deliberately NOT emitted here. The
-      // bar holds on phase 6 'Connecting to relays' until the ChatAPI relay
-      // subscription has actually gone live (or given up within its own
-      // 8s timeout) — see startChatAPI below. Emitting it before the mount
-      // would let the bar run past 'Connecting to relays' with no connection
-      // existing (review round 1, kaieriksen). The pageIm import/mount is
-      // fast module-graph work and happens under the relay label.
       const pageIm = await import('./pageIm');
 
       // Re-dispatch identity_loaded so stores registered inside pageIm module graph
@@ -221,24 +210,23 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
       // rendered before we dismiss the splash — otherwise the rAF below can
       // fire first and recreate the black gap this fix eliminates.
       await pageIm.default.mount();
+      bootProgress?.(7, 8, 'Loading chats');
 
-      // Cold-start ready gate (#217) — the authoritative dismissal for the
-      // identity flow. The chat UI is rendered here, but its DATA is not yet
-      // wired: ChatAPI, read-state sync and the preview populate all start
-      // further down this function, and they are exactly what the gate waits
-      // on ('read-state' marks on the first read-state reconcile settle,
-      // 'previews' marks when the launch-dialogs preview populate finishes).
-      // So the dismissal is SCHEDULED here — not fired — and runs once both
-      // signals land (or READY_TIMEOUT_MS lifts it, so a dead relay or a
-      // mid-boot failure can never wedge the splash). Scheduling instead of
-      // awaiting keeps the init below flowing while the splash holds; the
-      // chat list then paints ready-loaded and synced instead of
-      // empty-then-populate. (Review round 1, kaieriksen: the gate originally
-      // lived only in index.ts's fallback branches — unreachable here.)
-      // The 8/8 'Ready' progress update lives INSIDE this gate callback too
-      // (review round 1, kaieriksen, splash rework): the bar reaches 100% at
-      // the same moment the splash lifts, never before.
+      // Cold-start ready gate (#217, local-first) — the authoritative
+      // dismissal for the identity flow. The chat page is mounted here and its
+      // rows are loading from IndexedDB; the gate waits for 'previews': the
+      // list on screen with its previews (watchChatListPaint, every frame) or
+      // the launch-dialogs preview refresh further down, whichever lands
+      // first. Nothing network-bound holds it — relays, read-state and
+      // contacts/groups sync converge behind a usable list and repaint in
+      // place — and READY_TIMEOUT_MS bounds it, so a stuck local read can
+      // never wedge the splash. The dismissal is SCHEDULED, not awaited, so
+      // the init below keeps flowing while the rows paint. The 8/8 'Ready'
+      // progress update lives inside this callback (splash rework): the bar
+      // reaches 100% the moment the splash lifts, never before.
+      const stopChatListPaintWatch = watchChatListPaint(() => markChatListReady());
       void whenChatListReady().then(() => {
+        stopChatListPaintWatch();
         bootProgress?.(8, 8, 'Ready');
         requestAnimationFrame(() => (window as any).__hideBootSplash?.());
       });
@@ -282,22 +270,12 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
 
       // ChatAPI owns its own NostrRelayPool. Start its global subscription
       // immediately over direct WebSocket — there is no Tor layer to wait for.
-      // This is the REAL relay-connect readiness signal the splash phase 6
-      // waits on: initGlobalSubscription() calls subscribeMessages() and
-      // internally awaits the pool's whenSubscribed(8000) (EOSE), so its
-      // settlement — resolved or failed — is the honest end of the
-      // 'Connecting to relays' phase. The advance is fire-and-forget: boot
-      // keeps flowing, no second serial wait (review round 1, kaieriksen).
+      // Fire-and-forget: the chat list never waits on the relays, and the
+      // connection state is reported in the header, not on the splash.
       const startChatAPI = () => {
         chatAPI.initGlobalSubscription()
         .catch((err) => {
           console.warn('[PhantomChatOnboardingIntegration] global subscription failed:', err);
-        })
-        .finally(() => {
-          // Fail-open: advance the bar even if the subscription failed —
-          // the ready gate below still bounds the splash, so a dead relay
-          // can only cost the phase label accuracy, never the dismissal.
-          bootProgress?.(7, 8, 'Loading chats');
         });
       };
 
@@ -877,13 +855,11 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
               readStateSync.reconcile().catch((e) => { console.warn('[read-state-sync] reconcile failed', e); return 'failed'; })
             ]);
             console.log('[contacts-groups-sync] reconcile outcome — contacts:', c, 'groups:', g, 'read-state:', r);
-            // Read state has had its first settle (#217): badges are
-            // account-true (or the relay said nothing — the ready gate's own
-            // bound covers a dead relay). Normalize the device-local unread
-            // counters against the store BEFORE the gate lifts (#218 review),
-            // so the ordering is explicit rather than accidental.
+            // Read state has had its settle: badges the relay corrected were
+            // repainted in place (applyRemoteReadState). Normalize the
+            // device-local unread counters against the store (#218 review) so
+            // the next live message increments from truth.
             await reconcileUnreadFromStore();
-            markChatListReady('read-state');
             return {c, g, r};
           };
           // 'failed' = relay hiccup; 'no-remote-nothing-local' = we queried but
@@ -905,6 +881,10 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
           };
           void (async() => {
             const MAX_ATTEMPTS = 5;
+            // whenSubscribed() reads the pool's relay entries, which exist
+            // only once its initialize() has run: asked earlier it answers
+            // false at once and the first attempt burned a 3s backoff.
+            await crdtRelayPool?.whenInitialized?.();
             for(let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
               const ready = crdtRelayPool && typeof crdtRelayPool.whenSubscribed === 'function' ?
                 await crdtRelayPool.whenSubscribed(10000) :
@@ -933,14 +913,11 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
           })();
 
           // Offline cold start (#218 review): no relay can answer and no remote
-          // read-state is coming — local cursors are all there is. Mark the gate
-          // immediately (after the same store normalization) instead of holding
-          // the splash for the full ready-gate bound on every offline boot.
+          // read-state is coming — local cursors are all there is, so normalize
+          // the unread counters against them now instead of after a reconcile
+          // that cannot run until the network is back.
           if(typeof navigator !== 'undefined' && navigator.onLine === false) {
-            void (async() => {
-              await reconcileUnreadFromStore();
-              markChatListReady('read-state');
-            })();
+            void reconcileUnreadFromStore();
           }
 
           // Debounced publishers, triggered from mutation sites via the
@@ -1090,8 +1067,8 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
             launchedWithDeepLink: isChatDeepLink(launchHash),
             isMobile: () => mediaSizes.activeScreen === ScreenSize.mobile
           }).previewsReady
-          .then(() => markChatListReady('previews'))
-          .catch(() => markChatListReady('previews'));
+          .then(() => markChatListReady())
+          .catch(() => markChatListReady());
         } catch(err) {
           console.warn('[PhantomChatOnboardingIntegration] launch dialogs init failed:', err);
         }

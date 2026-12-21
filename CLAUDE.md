@@ -174,6 +174,7 @@ solid-js/store  → src/vendor/solid/store
 
 - **Don't drop a group's old dialog row before its new one lands.** `relocateGroupDialog` is make-before-break and rejects only while the group is still where it was; history, dialog row and record must end on one peer id. Pass `offsetDate: 0` when pushing a PhantomChat dialog: `pushDialog` otherwise drops the row silently while the target folder is unloaded.
 - **Don't persist a group `peerId` that wasn't derived locally.** Session evidence is a one-way ratchet (`intendedGroupKind`), and classic and session peer ranges never overlap, so a session-range id can only come from a session. Sync upserts re-derive `peerId` from the class before saving.
+- **Don't put a network wait on the path to the chat list.** Boot is local-first: the splash lifts on the local `'previews'` signal (`phantomchat-ready-gate.ts`, 4 s cap), while relays, read state and sync converge behind a usable list. Defer work the list doesn't need with `whenBootSettled`, and measure boot changes with `scripts/perf` ([docs/PERF-STARTUP.md](docs/PERF-STARTUP.md)).
 
 ## Release & Deployment
 

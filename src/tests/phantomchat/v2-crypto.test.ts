@@ -1,4 +1,4 @@
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi} from 'vitest';
 import {
   getSymmetricKey,
   encryptV2,
@@ -11,7 +11,9 @@ import {
   wrapReceiptV2,
   isV2Event,
   isLegacyWrap,
-  clearConversationKeyCache
+  clearConversationKeyCache,
+  warmSymmetricKeyCache,
+  deferSymmetricKeyWarm
 } from '@lib/phantomchat/nostr-crypto';
 import {generateSecretKey, getPublicKey, getEventHash, verifyEvent} from 'nostr-tools/pure';
 
@@ -402,6 +404,92 @@ describe('PhantomChat Protocol v2 (AES-256-GCM)', () => {
       console.log(`Speedup: ${(elapsed17 / elapsedV2).toFixed(1)}×`);
 
       expect(elapsedV2).toBeLessThan(elapsed17);
+    });
+  });
+
+  describe('deferred main-thread warm (fallback unwrap only)', () => {
+    function contacts(n: number) {
+      return Array.from({length: n}, () => {
+        const sk = generateSecretKey();
+        return {sk, pk: getPublicKey(sk)};
+      });
+    }
+
+    it('derives nothing until an unwrap needs it', async() => {
+      const me = generateSecretKey();
+      const peers = contacts(3);
+      const {event} = await wrapV2(peers[1].sk, getPublicKey(me), 'later');
+      clearConversationKeyCache();
+      const importKey = vi.spyOn(crypto.subtle, 'importKey');
+      try {
+        deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(importKey).not.toHaveBeenCalled();
+
+        expect((await unwrapV2(event, me)).content).toBe('later');
+        expect(importKey).toHaveBeenCalledTimes(3);
+      } finally {
+        importKey.mockRestore();
+      }
+    });
+
+    it('the first unwrap runs the warm and concurrent unwraps share it', async() => {
+      const me = generateSecretKey();
+      const myPk = getPublicKey(me);
+      const peers = contacts(9);
+      const a = await wrapV2(peers[8].sk, myPk, 'first');
+      const b = await wrapV2(peers[3].sk, myPk, 'second');
+      clearConversationKeyCache();
+
+      deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
+      const [ra, rb] = await Promise.all([unwrapV2(a.event, me), unwrapV2(b.event, me)]);
+      expect(ra.content).toBe('first');
+      expect(rb.content).toBe('second');
+    });
+
+    it('a bad pubkey in the list does not stop the other peers from warming', async() => {
+      const me = generateSecretKey();
+      const myPk = getPublicKey(me);
+      const peers = contacts(6);
+      const {event} = await wrapV2(peers[5].sk, myPk, 'after a bad peer');
+      clearConversationKeyCache();
+
+      const list = peers.map((p) => p.pk);
+      list.splice(1, 0, 'zz-not-a-pubkey');
+      deferSymmetricKeyWarm(me, list);
+      expect((await unwrapV2(event, me)).content).toBe('after a bad peer');
+    });
+
+    it('a clear (logout) drops a deferred warm: nothing of the old identity is derived', async() => {
+      const me = generateSecretKey();
+      const peers = contacts(4);
+      const {event} = await wrapV2(peers[0].sk, getPublicKey(me), 'logged out');
+      clearConversationKeyCache();
+
+      deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
+      clearConversationKeyCache();
+      await expect(unwrapV2(event, me)).rejects.toThrow(/no cached symmetric key/);
+    });
+
+    it('a secret key zeroed in place (logout) still fails to derive, as before', async() => {
+      const sk = generateSecretKey();
+      const peer = getPublicKey(generateSecretKey());
+      await getSymmetricKey(sk, peer); // memoizes its public key
+      clearConversationKeyCache();
+      sk.fill(0);
+      await expect(getSymmetricKey(sk, peer)).rejects.toBeTruthy();
+    });
+
+    it('a clear (logout) mid-warm stops it: no key of the cleared identity comes back', async() => {
+      const me = generateSecretKey();
+      const peers = contacts(12);
+      const {event} = await wrapV2(peers[11].sk, getPublicKey(me), 'must stay unreadable');
+      clearConversationKeyCache();
+
+      const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk));
+      clearConversationKeyCache();
+      await warm.catch(() => {});
+      await expect(unwrapV2(event, me)).rejects.toThrow(/no cached symmetric key/);
     });
   });
 

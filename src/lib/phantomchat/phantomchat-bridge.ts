@@ -10,7 +10,7 @@
 
 import type {User} from '@layer';
 import {initVirtualPeersDB, storeMapping, getPubkey, getAllMappings} from './virtual-peers-db';
-import {NostrRelayPool, DEFAULT_RELAYS, loadCanonicalRelays, RelayConfig, acquireSharedRelayPool} from './nostr-relay-pool';
+import {NostrRelayPool, DEFAULT_RELAYS, loadCanonicalRelays, readCachedCanonicalRelays, writeCachedCanonicalRelays, RelayConfig, acquireSharedRelayPool} from './nostr-relay-pool';
 import {OfflineQueue} from './offline-queue';
 import {MeshManager} from '@lib/phantomchat/mesh-manager';
 import {MessageRouter} from '@lib/phantomchat/message-router';
@@ -121,18 +121,52 @@ export class PhantomChatBridge {
       this.pubkeyCache.set(m.pubkey, m.peerId);
     }
 
-    // Fetch the canonical relay list (served at /relays.json — the single
-    // source of truth shared with phantombot). Falls back to the hardcoded
-    // DEFAULT_RELAYS when the fetch fails (offline / 404 / malformed).
-    const canonical = await loadCanonicalRelays();
+    // Canonical relay list (/relays.json — the single source of truth shared
+    // with phantombot), stale-while-revalidate: boot on the copy this device
+    // fetched last, or on the build's DEFAULT_RELAYS (kept identical to
+    // public/relays.json by relays-json.test.ts), and revalidate in the
+    // background. Awaiting the fetch here put a round trip on every launch
+    // (Safari has no service-worker copy of it) and, with no timeout, an
+    // unbounded hang on a captive or dead network — before the chat list.
+    const bootRelays = readCachedCanonicalRelays();
 
     // Bootstrap relay pool
     const preloadedIdentity = privateKeyHex && privateKeyHex.length === 64 ?
       {publicKey: userPubkey, privateKeyHex} :
       undefined;
-    this.initTransport(canonical ?? undefined, preloadedIdentity);
+    this.initTransport(bootRelays ?? undefined, preloadedIdentity);
+    void this.revalidateCanonicalRelays(bootRelays ?? DEFAULT_RELAYS);
 
     this._initialized = true;
+  }
+
+  /**
+   * Background half of the relay-list stale-while-revalidate (see init): the
+   * fresh /relays.json is cached for the next boot and applied to the live
+   * pool — relays it adds are dialed now, relays it drops are closed. Applied
+   * after the pool's initialize(): relay entries only exist from then on, and
+   * connectAll() would wipe an entry added mid-initialize.
+   */
+  private async revalidateCanonicalRelays(booted: RelayConfig[]): Promise<void> {
+    try {
+      const fresh = await loadCanonicalRelays();
+      if(!fresh) return;
+      writeCachedCanonicalRelays(fresh);
+      const pool = this._relayPool;
+      if(!pool) return;
+      const before = new Set(booted.map((r) => r.url));
+      const after = new Set(fresh.map((r) => r.url));
+      const added = fresh.filter((r) => !before.has(r.url));
+      const removed = [...before].filter((url) => !after.has(url));
+      if(!added.length && !removed.length) return;
+      await pool.whenInitialized();
+      if(this._relayPool !== pool) return;
+      for(const relay of added) pool.addRelay(relay);
+      for(const url of removed) pool.removeRelay(url);
+      console.log('[PhantomChatBridge] relay list revalidated: +' + added.length + ' -' + removed.length);
+    } catch(err) {
+      console.warn('[PhantomChatBridge] relay list revalidation failed:', err);
+    }
   }
 
   /**

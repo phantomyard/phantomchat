@@ -482,6 +482,24 @@ describe('PhantomChatMTProtoServer', () => {
       expect(other.messages).toHaveLength(0);
     });
 
+    it('reads no conversation it was not asked for (the boot preview refresh stays linear)', async () => {
+      // The boot refresh reloads every cached dialog through here, a batch at
+      // a time. Reading every conversation in the store per batch, and only
+      // then dropping the unrequested ones, made it quadratic in the number
+      // of chats — seconds of IndexedDB work in front of the splash.
+      mockStore.getMessages.mockClear();
+      mockStore.countUnread.mockClear();
+      mockStore.getReadCursor.mockClear();
+      mockIsContactDeleted.mockClear();
+
+      const other = await server.handleMethod('messages.getPeerDialogs', {peers: [userPeer(PEER_ID + 1)]});
+      expect(other.dialogs).toHaveLength(0);
+      expect(mockStore.getMessages).not.toHaveBeenCalled();
+      expect(mockStore.countUnread).not.toHaveBeenCalled();
+      expect(mockStore.getReadCursor).not.toHaveBeenCalled();
+      expect(mockIsContactDeleted).not.toHaveBeenCalled();
+    });
+
     it('serves a requested group dialog', async () => {
       mockGroupStore.getAll.mockResolvedValue([group]);
 

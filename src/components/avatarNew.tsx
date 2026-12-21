@@ -52,6 +52,7 @@ import {generateDicebearAvatar} from '@helpers/generateDicebearAvatar';
 import {isGroupPeer} from '@lib/phantomchat/group-types';
 import {getPubkey} from '@lib/phantomchat/virtual-peers-db';
 import {getPeerAvatarPictureUrl} from '@lib/phantomchat/peer-profile-cache';
+import {paintPeerPicture} from '@lib/phantomchat/peer-picture';
 import {createAutoDeleteIcon} from '@components/chat/utils';
 import {resolveElements} from '@solid-primitives/refs';
 import toArray from '@helpers/array/toArray';
@@ -709,38 +710,39 @@ export const AvatarNew = (props: {
       // so a hostile `picture` — an arbitrary host, or a data:/blob: URL —
       // simply falls through to the sigil without the client fetching it.
       const peerPicture = isGroup ? undefined : getPeerAvatarPictureUrl(hexPubkey);
-      if(peerPicture && middleware()) {
-        const img = document.createElement('img');
-        img.className = 'avatar-photo';
-        await renderImageFromUrlPromise(img, peerPicture, props.useCache);
-        if(!middleware()) return;
-        // renderImageFromUrlPromise resolves on error too; only take over the
-        // avatar when the picture actually decoded, else keep the sigil.
-        if(img.naturalWidth > 0) {
-          _setMedia(img);
-          return {loadThumbPromise: Promise.resolve()} as any;
-        }
-      }
 
       if(avatarSeed) {
         // Contacts redesign: a contact saved as Human gets the bust avatar.
         // Everything else (phantoms, providers, legacy contacts) keeps the
         // phantom sigil, so no existing contact changes look.
-        let isHuman = false;
-        if(!isGroup && hexPubkey) {
-          try {
-            const {getContactPrefs} = await import('@lib/phantomchat/contact-prefs');
-            isHuman = (await getContactPrefs(hexPubkey))?.kind === 'human';
-          } catch{}
+        const renderSigil = async(): Promise<(() => void) | undefined> => {
+          let isHuman = false;
+          if(!isGroup && hexPubkey) {
+            try {
+              const {getContactPrefs} = await import('@lib/phantomchat/contact-prefs');
+              isHuman = (await getContactPrefs(hexPubkey))?.kind === 'human';
+            } catch{}
+            if(!middleware()) return;
+          }
+          const dicebearUrl = await generateDicebearAvatar(avatarSeed, isGroup, isHuman);
           if(!middleware()) return;
+          const img = document.createElement('img');
+          img.className = 'avatar-photo';
+          await renderImageFromUrlPromise(img, dicebearUrl, props.useCache);
+          if(!middleware()) return;
+          return () => _setMedia(img);
+        };
+
+        if(peerPicture) {
+          const img = document.createElement('img');
+          img.className = 'avatar-photo';
+          await paintPeerPicture(img, peerPicture, props.useCache, (el) => {
+            if(middleware()) _setMedia(el);
+          }, renderSigil);
+        } else {
+          (await renderSigil())?.();
         }
-        const dicebearUrl = await generateDicebearAvatar(avatarSeed, isGroup, isHuman);
         if(!middleware()) return;
-        const img = document.createElement('img');
-        img.className = 'avatar-photo';
-        await renderImageFromUrlPromise(img, dicebearUrl, props.useCache);
-        if(!middleware()) return;
-        _setMedia(img);
         isSet = true;
         // Return truthy so processResult doesn't clear the media
         return {loadThumbPromise: Promise.resolve()} as any;

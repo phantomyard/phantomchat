@@ -38,13 +38,17 @@ vi.mock('@lib/phantomchat/key-storage', () => ({
   loadBrowserKey: vi.fn(async() => 'browser-key'),
   decryptKeys: vi.fn(async() => ({seed: 'seed', nsec: 'nsec'}))
 }));
-vi.mock('@lib/phantomchat/nostr-identity', () => ({
-  importFromStored: vi.fn(() => ({
+vi.mock('@lib/phantomchat/nostr-identity', () => {
+  const identity = () => ({
     npub: 'npub-test',
     publicKey: 'test-public-key',
     privateKey: 'a'.repeat(64)
-  }))
-}));
+  });
+  return {
+    importFromStored: vi.fn(identity),
+    importStoredAccount: vi.fn(identity)
+  };
+});
 
 // Minimal WebSocket mock: counts every dial, opens itself like the real thing.
 class MockWebSocket {

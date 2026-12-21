@@ -9,13 +9,13 @@
 import {Logger, logger} from '@lib/logger';
 import {NostrRelay, DecryptedMessage, NostrEvent, type WalkOutcome} from './nostr-relay';
 import {wrapNip17Message, wrapEditV2, wrapNip17Edit, rewrapNip17Message, rewrapV2,
-  rewrapV2WithSelf, isLegacyWrap, warmSymmetricKeyCache, UnsignedEvent} from './nostr-crypto';
+  rewrapV2WithSelf, isLegacyWrap, deferSymmetricKeyWarm, UnsignedEvent} from './nostr-crypto';
 import {getNostrWrapClient} from './nostr-wrap-client';
 import {getNostrUnwrapClient} from './nostr-unwrap-client';
 import {getMessageStore} from './message-store';
 import {buildNip65Event} from './nip65';
 import {loadEncryptedIdentity, loadBrowserKey, decryptKeys} from './key-storage';
-import {importFromStored} from './nostr-identity';
+import {importStoredAccount} from './nostr-identity';
 import rootScope from '@lib/rootScope';
 import {swallowHandler} from './log-swallow';
 import {isNetworkOffline, OFFLINE_RETRY_PROBE_MS} from './network-status';
@@ -174,6 +174,50 @@ export async function loadCanonicalRelays(): Promise<RelayConfig[] | null> {
     return configs.length > 0 ? configs : null;
   } catch{
     return null;
+  }
+}
+
+const CANONICAL_RELAYS_CACHE_KEY = 'phantomchat-canonical-relays';
+
+/** The list this build shipped. A cached copy taken under another list is not
+ * trusted: a deploy that changed DEFAULT_RELAYS wins over the copy the
+ * previous build fetched. */
+function defaultRelaysFingerprint(): string {
+  return DEFAULT_RELAYS.map((r) => r.url).join('\n');
+}
+
+/**
+ * The /relays.json list this device fetched last, or null: nothing cached,
+ * cached under a different DEFAULT_RELAYS, unreadable, or relays pinned by a
+ * test (window.__phantomchatTestRelays). Synchronous, so boot reads it
+ * instead of waiting on the network (stale-while-revalidate, see
+ * PhantomChatBridge.init).
+ */
+export function readCachedCanonicalRelays(): RelayConfig[] | null {
+  if(typeof window !== 'undefined' && Array.isArray((window as any).__phantomchatTestRelays)) {
+    return null;
+  }
+  try {
+    const raw = localStorage.getItem(CANONICAL_RELAYS_CACHE_KEY);
+    if(!raw) return null;
+    const data = JSON.parse(raw);
+    if(data?.defaults !== defaultRelaysFingerprint() || !Array.isArray(data.relays)) return null;
+    const valid = (data.relays as unknown[]).filter((u): u is string => typeof u === 'string' && u.startsWith('wss://'));
+    return valid.length > 0 ? valid.map((url) => ({url, read: true, write: true})) : null;
+  } catch{
+    return null;
+  }
+}
+
+/** Remember a freshly fetched /relays.json list for the next boot. */
+export function writeCachedCanonicalRelays(relays: RelayConfig[]): void {
+  try {
+    localStorage.setItem(CANONICAL_RELAYS_CACHE_KEY, JSON.stringify({
+      defaults: defaultRelaysFingerprint(),
+      relays: relays.map((r) => r.url)
+    }));
+  } catch{
+    // Storage unavailable or full: the next boot uses DEFAULT_RELAYS.
   }
 }
 
@@ -953,6 +997,17 @@ export class NostrRelayPool {
   // ─── Lifecycle ─────────────────────────────────────────────────
 
   /**
+   * Resolve once a running initialize() has settled. Relay entries exist
+   * only from then on, so whenSubscribed() asked any earlier answers false at
+   * once instead of waiting for a relay. Never starts the initialization
+   * itself (resolves at once when none is running) and never rejects.
+   */
+  whenInitialized(): Promise<void> {
+    const running = this._initializePromise;
+    return running ? running.then(() => {}, () => {}) : Promise.resolve();
+  }
+
+  /**
    * Single-flight (#257): initialize() is called from several "ensure the
    * transport is up" paths (connect, lazy publish, query). On a SHARED pool
    * those must not re-run startup — a second startBackfillPoll/startRecovery
@@ -1013,7 +1068,7 @@ export class NostrRelayPool {
         const browserKey = await loadBrowserKey();
         if(browserKey) {
           const {seed, nsec} = await decryptKeys(record.iv, record.encryptedKeys, browserKey);
-          const identity = importFromStored({seed, nsec});
+          const identity = importStoredAccount({seed, nsec}, record.npub);
           let bytes: Uint8Array | null = null;
           if(identity.privateKey && identity.privateKey.length === 64) {
             const {hexToBytes: h2b} = await import('@noble/secp256k1').then(m => m.etc);
@@ -1091,14 +1146,14 @@ export class NostrRelayPool {
       this.configs = stored.length > 0 ? stored : [...DEFAULT_RELAYS];
     }
 
-    // Pre-warm the v2 symmetric key cache for every known peer. The unwrap
-    // worker runs in its own isolate with an EMPTY symmetricKeyCache — only
-    // the main thread's cache is warmed — so inbound v2 events rely on the
-    // main thread having derived keys for each contact ahead of time. Ephemeral
+    // Pre-warm the v2 symmetric key caches for every known peer. Ephemeral
     // envelope signing means event.pubkey is a throwaway key, so we cannot
-    // derive the symmetric key from the event alone; the cache MUST be warmed
-    // per-peer at startup. Deriving is ~2ms/peer; failures are swallowed so a
-    // store/identity quirk never blocks connectivity.
+    // derive the symmetric key from the event alone; the caches MUST be warmed
+    // per-peer at startup. The unwrap worker (its own isolate, its own empty
+    // cache) is told before any relay is dialed and queues every unwrap behind
+    // its warm; the main thread's fallback copy is derived when first needed
+    // (see warmV2KeyCache). Failures are swallowed so a store/identity
+    // quirk never blocks connectivity.
     await this.warmV2KeyCache();
 
     // Load lastSeenTimestamp
@@ -1179,12 +1234,16 @@ export class NostrRelayPool {
       }
       if(peerPubkeys.size === 0) return;
       const peers = [...peerPubkeys];
-      // Warm BOTH caches: the main thread's (for the sync-fallback path) AND the
-      // unwrap worker's. The worker cache is the one that keeps cold-load
+      // Warm BOTH caches: the unwrap worker's AND the main thread's (for the
+      // sync-fallback path). The worker cache is the one that keeps cold-load
       // backfill crypto off the main thread — without it every v2 unwrap bounces
-      // back to a synchronous main-thread unwrapV2 and freezes the UI.
-      await warmSymmetricKeyCache(this.privateKeyBytes, peers);
+      // back to a synchronous main-thread unwrapV2 and freezes the UI. It goes
+      // first: it derives off the main thread and the worker queues every
+      // unwrap behind it.
       getNostrUnwrapClient().warm(this.privateKeyBytes, peers);
+      // The main thread's copy backs only the fallback (worker timeout, no
+      // worker): derived the first time a fallback unwrap needs it.
+      deferSymmetricKeyWarm(this.privateKeyBytes, peers);
     } catch(err) {
       this.log.warn('[NostrRelayPool] warmV2KeyCache failed (non-fatal):', err);
     }
@@ -3196,6 +3255,9 @@ export class NostrRelayPool {
         this.streamRelayWalk(entry, since, resumeFrom, 'backfill', claim)));
       this.applyWalkEvidence(pages);
     });
+    // Boot is the deepest backlog there is, and first connect skips the
+    // reconnect backfill — nothing else resumes this walk before the poll.
+    this.drainIfProgressing(resumeFrom);
   }
 
   /**
@@ -3381,6 +3443,7 @@ export class NostrRelayPool {
     if(this.backfillPollInFlight) return;
     this.backfillPollInFlight = true;
     this.lastCatchUpAt = Date.now();
+    const cursorBefore = this.backfillCursor;
     try {
       // Reach back to the WATERMARK, not to a fixed wall-clock window.
       //
@@ -3469,6 +3532,22 @@ export class NostrRelayPool {
       await this.refetchPendingWraps();
     } finally {
       this.backfillPollInFlight = false;
+    }
+
+    this.drainIfProgressing(cursorBefore);
+  }
+
+  /**
+   * A deep backlog hits the page cap (BACKFILL_MAX_PAGES) and leaves the gap
+   * open below a new cursor. Keep draining now instead of one page-cap's
+   * worth per BACKFILL_POLL_INTERVAL_MS: a 2,000-wrap backlog otherwise takes
+   * minutes to land. Only while the cursor MOVES — a stalled or unproductive
+   * walk waits for the next poll as before, so this can never spin. Called
+   * after the startup walk and after every poll tick.
+   */
+  private drainIfProgressing(cursorBefore: number | undefined): void {
+    if(this.backfillGapOpen && this.backfillCursor !== undefined && this.backfillCursor !== cursorBefore) {
+      setTimeout(() => void this.backfillRecent(), 0);
     }
   }
 

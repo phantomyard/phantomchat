@@ -7,7 +7,7 @@
 import '../setup';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {DEFAULT_RELAYS, loadCanonicalRelays} from '@lib/phantomchat/nostr-relay-pool';
+import {DEFAULT_RELAYS, loadCanonicalRelays, readCachedCanonicalRelays, writeCachedCanonicalRelays} from '@lib/phantomchat/nostr-relay-pool';
 
 describe('loadCanonicalRelays', () => {
   const realFetch = globalThis.fetch;
@@ -111,5 +111,68 @@ describe('relays.json / DEFAULT_RELAYS parity', () => {
       expect(r.read).toBe(true);
       expect(r.write).toBe(true);
     }
+  });
+});
+
+/**
+ * Boot reads the relay list from this cache instead of awaiting /relays.json
+ * (stale-while-revalidate, PhantomChatBridge.init): the fetch used to put a
+ * round trip — and, with no timeout, an unbounded hang on a dead network — in
+ * front of every launch.
+ */
+describe('canonical relay list cache (boot without the network)', () => {
+  const KEY = 'phantomchat-canonical-relays';
+  const realTestRelays = (globalThis as any).window?.__phantomchatTestRelays;
+
+  beforeEach(() => {
+    localStorage.removeItem(KEY);
+    if(typeof (globalThis as any).window !== 'undefined') {
+      delete (globalThis as any).window.__phantomchatTestRelays;
+    }
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(KEY);
+    if(typeof (globalThis as any).window !== 'undefined') {
+      (globalThis as any).window.__phantomchatTestRelays = realTestRelays;
+    }
+  });
+
+  it('is empty until a fetched list was written', () => {
+    expect(readCachedCanonicalRelays()).toBeNull();
+  });
+
+  it('round-trips the last fetched list as read+write configs', () => {
+    writeCachedCanonicalRelays([
+      {url: 'wss://a.example', read: true, write: true},
+      {url: 'wss://b.example', read: true, write: false}
+    ]);
+    expect(readCachedCanonicalRelays()).toEqual([
+      {url: 'wss://a.example', read: true, write: true},
+      {url: 'wss://b.example', read: true, write: true}
+    ]);
+  });
+
+  it('distrusts a copy cached under a different build relay list', () => {
+    // A deploy that changed DEFAULT_RELAYS must win over the list the previous
+    // build fetched.
+    localStorage.setItem(KEY, JSON.stringify({defaults: 'wss://old.example', relays: ['wss://a.example']}));
+    expect(readCachedCanonicalRelays()).toBeNull();
+  });
+
+  it('ignores malformed or non-wss entries', () => {
+    localStorage.setItem(KEY, '{not json');
+    expect(readCachedCanonicalRelays()).toBeNull();
+    writeCachedCanonicalRelays([{url: 'wss://ok.example', read: true, write: true}]);
+    const stored = JSON.parse(localStorage.getItem(KEY)!);
+    stored.relays.push('http://bad.example', 7);
+    localStorage.setItem(KEY, JSON.stringify(stored));
+    expect(readCachedCanonicalRelays()).toEqual([{url: 'wss://ok.example', read: true, write: true}]);
+  });
+
+  it('never overrides relays pinned by a test', () => {
+    writeCachedCanonicalRelays([{url: 'wss://a.example', read: true, write: true}]);
+    (globalThis as any).window.__phantomchatTestRelays = [{url: 'ws://127.0.0.1:7777', read: true, write: true}];
+    expect(readCachedCanonicalRelays()).toBeNull();
   });
 });

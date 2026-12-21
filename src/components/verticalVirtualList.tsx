@@ -47,6 +47,8 @@ const VerticalVirtualList: Component<{
 
 
   const onScrollShift = (amount: number) => {
+    // Writing scrollTop forces a synchronous layout even when nothing moves.
+    if(!amount) return;
     untrack(() => {
       props.scrollableHost.scrollTop -= amount;
     });
@@ -126,8 +128,17 @@ type UseShouldAnimateArgs = {
  * For example when a new chat appears on top, and we have some scroll, prevent all the chats from viewport
  * moving at the same time
  */
+/**
+ * Reorders closer together than this are a burst (a sync landing many
+ * messages at once): rows jump to their places instead of animating, so a
+ * burst costs one layout per change rather than a style recalculation of
+ * every visible row on every frame for as long as it lasts.
+ */
+const BURST_INTERVAL_MS = 300;
+
 function useShouldAnimate({list, scrollAmount, hostHeight, itemHeight, onScrollShift}: UseShouldAnimateArgs) {
   const [shouldAnimate, setShouldAnimate] = createSignal(true);
+  let lastChangeAt = -Infinity;
 
   const isActuallyVisible = createSelector(
     () => [scrollAmount(), hostHeight(), itemHeight()] as const,
@@ -176,7 +187,11 @@ function useShouldAnimate({list, scrollAmount, hostHeight, itemHeight, onScrollS
       prevDiff = 0;
     }
 
-    setShouldAnimate(!allChangedTheSameAmount);
+    const now = performance.now();
+    const inBurst = now - lastChangeAt < BURST_INTERVAL_MS;
+    lastChangeAt = now;
+
+    setShouldAnimate(!allChangedTheSameAmount && !inBurst);
 
     if(allChangedTheSameAmount) {
       onScrollShift(prevDiff * itemHeight());
