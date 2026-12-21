@@ -52,16 +52,13 @@ import {generateDicebearAvatar} from '@helpers/generateDicebearAvatar';
 import {isGroupPeer} from '@lib/phantomchat/group-types';
 import {getPubkey} from '@lib/phantomchat/virtual-peers-db';
 import {getPeerAvatarPictureUrl} from '@lib/phantomchat/peer-profile-cache';
+import {loadPeerPicture} from '@lib/phantomchat/peer-picture';
 import {createAutoDeleteIcon} from '@components/chat/utils';
 import {resolveElements} from '@solid-primitives/refs';
 import toArray from '@helpers/array/toArray';
 import computeLockColor from '@helpers/computeLockColor';
-import pause from '@helpers/schedulers/pause';
 
 const FADE_IN_DURATION = 200;
-// How long a contact's kind-0 picture may hold its row before the sigil paints
-// instead (a picture from the HTTP cache decodes well inside it).
-const PEER_PICTURE_GRACE_MS = 150;
 const TEST_SWAPPING = 0;
 
 // Phantoms and groups always render the deterministic Key Sigil; only a
@@ -716,25 +713,13 @@ export const AvatarNew = (props: {
       if(peerPicture && middleware()) {
         const img = document.createElement('img');
         img.className = 'avatar-photo';
-        // renderImageFromUrlPromise resolves on error too; only take over the
-        // avatar when the picture actually decoded, else keep the sigil.
-        const decoded = renderImageFromUrlPromise(img, peerPicture, props.useCache).then(() => img.naturalWidth > 0);
-        // The picture is fetched from a Blossom host, and every chat row waits
-        // for its avatar before the page of rows replaces the loading
-        // skeleton. A slow or dead host must not hold the list: a picture
-        // that is not ready within the grace period paints over the sigil
-        // whenever it decodes.
-        const ready = await Promise.race([decoded, pause(PEER_PICTURE_GRACE_MS).then((): undefined => undefined)]);
+        const ready = await loadPeerPicture(img, peerPicture, props.useCache, () => {
+          if(middleware()) _setMedia(img);
+        });
         if(!middleware()) return;
         if(ready) {
           _setMedia(img);
           return {loadThumbPromise: Promise.resolve()} as any;
-        }
-
-        if(ready === undefined) {
-          decoded.then((ok) => {
-            if(ok && middleware()) _setMedia(img);
-          });
         }
       }
 
