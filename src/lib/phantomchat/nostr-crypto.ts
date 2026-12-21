@@ -64,13 +64,13 @@ export function clearConversationKeyCache(): void {
   }
   clearRegistry.clear();
   // Also wipe the v2 symmetric key cache — and orphan any derivation still in
-  // flight (a sliced warm, an importKey awaiting), so none of them re-adds a
-  // key of the identity that was just cleared. A warm still waiting for its
-  // start is released so it ends at once instead of holding up the next
-  // identity's unwraps, and the memoized own public keys go too.
+  // flight (a warm, an importKey awaiting), so none of them re-adds a key of
+  // the identity that was just cleared. The deferred warm and the memoized
+  // own public keys go too.
   symmetricKeyCacheGeneration++;
   symmetricKeyCache.clear();
-  startDeferredWarms();
+  deferredWarm = null;
+  deferredWarmRun = Promise.resolve();
   localPublicKeys = new WeakMap();
 }
 
@@ -90,23 +90,10 @@ const symmetricKeyCache: Map<string, CryptoKey> = new Map();
  * clear must not store its key after it. */
 let symmetricKeyCacheGeneration = 0;
 
-/**
- * The cache warm in flight (see warmSymmetricKeyCache). unwrapV2 finds the key
- * that opens an envelope by scanning the cache, so it waits for a warm that is
- * still filling it instead of missing a key about to land — the same contract
- * the unwrap worker keeps with its own warm.
- */
-let symmetricKeyCacheWarm: Promise<void> = Promise.resolve();
-
-/** Starters of warms still waiting for their `after` (warmSymmetricKeyCache):
- * calling one starts that warm now. */
-const deferredWarmStarts: Set<() => void> = new Set();
-
-/** Start every warm still waiting for its `after`. unwrapV2 does this when it
- * needs the cache before then. */
-function startDeferredWarms(): void {
-  for(const start of [...deferredWarmStarts]) start();
-}
+/** Peers the main-thread cache is derived for the first time unwrapV2 needs
+ * it (deferSymmetricKeyWarm), and that derivation once it runs. */
+let deferredWarm: {localSk: Uint8Array; peers: string[]} | null = null;
+let deferredWarmRun: Promise<void> = Promise.resolve();
 
 /**
  * x-only public key of a local secret key, memoized per key buffer: each
@@ -124,28 +111,6 @@ function localPublicKey(sk: Uint8Array): string {
   pub = getPublicKey(sk);
   localPublicKeys.set(sk, pub);
   return pub;
-}
-
-/** Peers derived per slice of a warm: each one is a synchronous secp256k1 ECDH
- * (~2 ms on a desktop, several times that on a phone). */
-const WARM_SLICE_PEERS = 4;
-
-/** Give the event loop a turn (input, rendering, other tasks) between slices
- * of synchronous crypto. */
-function yieldToEventLoop(): Promise<void> {
-  const scheduler = (globalThis as any).scheduler;
-  if(typeof scheduler?.yield === 'function') return scheduler.yield();
-  if(typeof MessageChannel !== 'undefined') {
-    return new Promise<void>((resolve) => {
-      const channel = new MessageChannel();
-      channel.port1.onmessage = () => {
-        channel.port1.close();
-        resolve();
-      };
-      channel.port2.postMessage(null);
-    });
-  }
-  return Promise.resolve();
 }
 
 /**
@@ -208,52 +173,27 @@ export async function getSymmetricKey(
  * throwaway key, so we can't derive from the event alone).
  *
  * Each peer is one ECDH + HKDF + importKey (~2ms on a desktop, several times
- * that on a phone). Derived WARM_SLICE_PEERS at a time with the event loop
- * yielded between slices, so a long contact list never becomes one long task
- * in front of the first paint; unwrapV2 waits for a warm in flight. Every
- * peer is attempted; the returned promise rejects with the first failure once
- * the rest are warm. A clear (logout) stops the warm at the next slice.
- *
- * `after` defers the start until that promise settles — for a cache nobody
- * reads yet, so its CPU stays out of the launch — unless unwrapV2 needs the
- * cache first: then the warm starts right away and that unwrap waits for it.
+ * that on a phone).
  */
-export function warmSymmetricKeyCache(
+export async function warmSymmetricKeyCache(
   localSk: Uint8Array,
-  peerPubHexes: string[],
-  {after}: {after?: Promise<unknown>} = {}
+  peerPubHexes: string[]
 ): Promise<void> {
-  const generation = symmetricKeyCacheGeneration;
-  let gate: Promise<void> = Promise.resolve();
-  if(after) {
-    gate = new Promise<void>((resolve) => {
-      const start = () => {
-        deferredWarmStarts.delete(start);
-        resolve();
-      };
-      deferredWarmStarts.add(start);
-      after.then(start, start);
-    });
-  }
-  const run = symmetricKeyCacheWarm.then(() => gate).then(async() => {
-    let failure: unknown;
-    let failed = false;
-    for(let i = 0; i < peerPubHexes.length; i += WARM_SLICE_PEERS) {
-      if(i > 0) await yieldToEventLoop();
-      if(generation !== symmetricKeyCacheGeneration) return;
-      await Promise.all(peerPubHexes.slice(i, i + WARM_SLICE_PEERS).map((peerPubHex) =>
-        getSymmetricKey(localSk, peerPubHex).catch((err) => {
-          if(!failed) {
-            failed = true;
-            failure = err;
-          }
-        })
-      ));
-    }
-    if(failed) throw failure;
-  });
-  symmetricKeyCacheWarm = run.catch(() => {});
-  return run;
+  await Promise.all(
+    peerPubHexes.map((peerPubHex) => getSymmetricKey(localSk, peerPubHex))
+  );
+}
+
+/**
+ * Warm the cache for these peers only when unwrapV2 first needs it.
+ *
+ * The main thread's cache backs only the fallback unwrap (worker timeout, no
+ * worker): the unwrap worker keeps its own. Deriving it up front was a
+ * synchronous ECDH per contact on every launch (~250 ms of long task on a
+ * phone with 40 contacts) for a cache a healthy worker never reads.
+ */
+export function deferSymmetricKeyWarm(localSk: Uint8Array, peerPubHexes: string[]): void {
+  deferredWarm = {localSk, peers: peerPubHexes};
 }
 
 /**
@@ -481,11 +421,14 @@ export async function unwrapV2(
   // real sender. We can't use it for key derivation. Instead, try all cached
   // symmetric keys until one decrypts successfully (AES-GCM auth tag rejects
   // wrong keys instantly). The cache key is the sorted pubkey pair, so after
-  // decrypt we verify rumor.pubkey matches one of them. A warm still filling
-  // the cache is waited for first — one deferred to later is started now
-  // (warmSymmetricKeyCache).
-  startDeferredWarms();
-  await symmetricKeyCacheWarm;
+  // decrypt we verify rumor.pubkey matches one of them. A deferred warm
+  // runs now (once; concurrent unwraps share it).
+  if(deferredWarm) {
+    const {localSk, peers} = deferredWarm;
+    deferredWarm = null;
+    deferredWarmRun = warmSymmetricKeyCache(localSk, peers).catch((): void => {});
+  }
+  await deferredWarmRun;
   const result = await decryptWithAnyCachedKey(event.content);
   if(!result) {
     throw new GiftWrapVerificationError(

@@ -315,6 +315,12 @@ async function main() {
     chatRowsAfterReload: dialogsVisible,
     pageErrors: errors.slice(0, 20)
   }, null, 2));
+  // Test-only keys of this throwaway dataset: the sync scenario of
+  // startup-bench.ts signs new messages from these contacts.
+  writeFileSync(join(OUT_DIR, 'keys.json'), JSON.stringify({
+    user: user.privateKey,
+    contacts: contacts.map((c) => ({pk: c.pk, sk: bytesToHex(c.sk), name: c.name}))
+  }));
   await relay.stop();
   log('done →', OUT_DIR, `(${relay.size} relay events, ${last} message rows)`);
 }

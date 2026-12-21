@@ -3,7 +3,6 @@ import {
   markChatListReady,
   whenChatListReady,
   resetChatListReady,
-  READY_SIGNALS,
   READY_TIMEOUT_MS,
   whenBootSettled,
   SPLASH_FADE_MS,
@@ -20,13 +19,6 @@ describe('phantomchat-ready-gate (#217 cold-start paint gate, local-first)', () 
     resetChatListReady();
   });
 
-  it('waits on local readiness only — no network signal can hold the splash', () => {
-    // 'read-state' (the cross-device relay settle) used to be a second signal:
-    // every boot paid a relay round trip plus the reconcile, and a dead or
-    // captive network the whole bound. Sync now converges behind the list.
-    expect([...READY_SIGNALS]).toEqual(['previews']);
-  });
-
   it('stays pending until the chat list is ready, then resolves every waiter', async() => {
     let first = false;
     let second = false;
@@ -37,20 +29,20 @@ describe('phantomchat-ready-gate (#217 cold-start paint gate, local-first)', () 
     expect(first).toBe(false);
     expect(second).toBe(false);
 
-    markChatListReady('previews');
+    markChatListReady();
     await Promise.all([gateA, gateB]);
     expect(first).toBe(true);
     expect(second).toBe(true);
   });
 
   it('resolves immediately once the signal already landed', async() => {
-    markChatListReady('previews');
+    markChatListReady();
     await expect(whenChatListReady()).resolves.toBeUndefined();
   });
 
   it('repeated signals are no-ops (the paint watcher and the refresh both mark)', async() => {
-    markChatListReady('previews');
-    markChatListReady('previews');
+    markChatListReady();
+    markChatListReady();
     await expect(whenChatListReady()).resolves.toBeUndefined();
   });
 
@@ -107,7 +99,7 @@ describe('phantomchat-ready-gate (#217 cold-start paint gate, local-first)', () 
       await flush();
       expect(settled).toBe(false); // list not up yet
 
-      markChatListReady('previews');
+      markChatListReady();
       await flush();
       vi.advanceTimersByTime(SPLASH_FADE_MS - 1);
       await flush();
@@ -147,7 +139,7 @@ describe('phantomchat-ready-gate (#217 cold-start paint gate, local-first)', () 
     void whenChatListReady().then(() => { ready = true; });
     await Promise.resolve();
     expect(ready).toBe(false);
-    markChatListReady('previews');
+    markChatListReady();
     await Promise.resolve();
     expect(ready).toBe(true);
   });

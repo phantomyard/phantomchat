@@ -1,4 +1,4 @@
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi} from 'vitest';
 import {
   getSymmetricKey,
   encryptV2,
@@ -12,7 +12,8 @@ import {
   isV2Event,
   isLegacyWrap,
   clearConversationKeyCache,
-  warmSymmetricKeyCache
+  warmSymmetricKeyCache,
+  deferSymmetricKeyWarm
 } from '@lib/phantomchat/nostr-crypto';
 import {generateSecretKey, getPublicKey, getEventHash, verifyEvent} from 'nostr-tools/pure';
 
@@ -406,7 +407,7 @@ describe('PhantomChat Protocol v2 (AES-256-GCM)', () => {
     });
   });
 
-  describe('warmSymmetricKeyCache (sliced, behind the connect)', () => {
+  describe('deferred main-thread warm (fallback unwrap only)', () => {
     function contacts(n: number) {
       return Array.from({length: n}, () => {
         const sk = generateSecretKey();
@@ -414,92 +415,60 @@ describe('PhantomChat Protocol v2 (AES-256-GCM)', () => {
       });
     }
 
-    it('an unwrap issued while the warm is still filling waits for it', async() => {
+    it('derives nothing until an unwrap needs it', async() => {
       const me = generateSecretKey();
-      const myPk = getPublicKey(me);
-      // More peers than one slice, the sender last: its key lands in the
-      // final slice, after several event-loop turns.
-      const peers = contacts(11);
-      const sender = peers[peers.length - 1];
-      const {event} = await wrapV2(sender.sk, myPk, 'arrived during the warm');
+      const peers = contacts(3);
+      const {event} = await wrapV2(peers[1].sk, getPublicKey(me), 'later');
       clearConversationKeyCache();
+      const importKey = vi.spyOn(crypto.subtle, 'importKey');
+      try {
+        deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(importKey).not.toHaveBeenCalled();
 
-      const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk));
-      const rumor = await unwrapV2(event, me); // not awaited the warm first
-      expect(rumor.content).toBe('arrived during the warm');
-      await warm;
+        expect((await unwrapV2(event, me)).content).toBe('later');
+        expect(importKey).toHaveBeenCalledTimes(3);
+      } finally {
+        importKey.mockRestore();
+      }
     });
 
-    it('warms every valid peer even when one pubkey is bad, then reports it', async() => {
+    it('the first unwrap runs the warm and concurrent unwraps share it', async() => {
+      const me = generateSecretKey();
+      const myPk = getPublicKey(me);
+      const peers = contacts(9);
+      const a = await wrapV2(peers[8].sk, myPk, 'first');
+      const b = await wrapV2(peers[3].sk, myPk, 'second');
+      clearConversationKeyCache();
+
+      deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
+      const [ra, rb] = await Promise.all([unwrapV2(a.event, me), unwrapV2(b.event, me)]);
+      expect(ra.content).toBe('first');
+      expect(rb.content).toBe('second');
+    });
+
+    it('a bad pubkey in the list does not stop the other peers from warming', async() => {
       const me = generateSecretKey();
       const myPk = getPublicKey(me);
       const peers = contacts(6);
-      const sender = peers[5];
-      const {event} = await wrapV2(sender.sk, myPk, 'after a bad peer');
+      const {event} = await wrapV2(peers[5].sk, myPk, 'after a bad peer');
       clearConversationKeyCache();
 
       const list = peers.map((p) => p.pk);
       list.splice(1, 0, 'zz-not-a-pubkey');
-      await expect(warmSymmetricKeyCache(me, list)).rejects.toBeTruthy();
-      const rumor = await unwrapV2(event, me);
-      expect(rumor.content).toBe('after a bad peer');
+      deferSymmetricKeyWarm(me, list);
+      expect((await unwrapV2(event, me)).content).toBe('after a bad peer');
     });
 
-    it('a deferred warm waits for `after`, but an unwrap that needs it starts it at once', async() => {
+    it('a clear (logout) drops a deferred warm: nothing of the old identity is derived', async() => {
       const me = generateSecretKey();
-      const myPk = getPublicKey(me);
-      const peers = contacts(9);
-      const sender = peers[8];
-      const {event} = await wrapV2(sender.sk, myPk, 'needed before the paint');
-      clearConversationKeyCache();
-
-      let started = false;
-      const never = new Promise<void>(() => {});
-      const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk), {after: never}).then(() => started = true);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(started).toBe(false); // still waiting for `after`
-
-      const rumor = await unwrapV2(event, me);
-      expect(rumor.content).toBe('needed before the paint');
-      await warm;
-      expect(started).toBe(true);
-    });
-
-    it('a deferred warm runs once `after` settles', async() => {
-      const me = generateSecretKey();
-      const myPk = getPublicKey(me);
-      const peers = contacts(5);
-      const {event} = await wrapV2(peers[4].sk, myPk, 'after the paint');
-      clearConversationKeyCache();
-
-      let paint!: () => void;
-      const painted = new Promise<void>((resolve) => paint = resolve);
-      const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk), {after: painted});
-      paint();
-      await warm;
-      const rumor = await unwrapV2(event, me);
-      expect(rumor.content).toBe('after the paint');
-    });
-
-    it('a clear (logout) releases a deferred warm: it ends without deriving, the next identity is not held up', async() => {
-      const me = generateSecretKey();
-      const myPk = getPublicKey(me);
       const peers = contacts(4);
-      const {event} = await wrapV2(peers[0].sk, myPk, 'logged out');
+      const {event} = await wrapV2(peers[0].sk, getPublicKey(me), 'logged out');
       clearConversationKeyCache();
 
-      const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk), {after: new Promise(() => {})});
+      deferSymmetricKeyWarm(me, peers.map((p) => p.pk));
       clearConversationKeyCache();
-      await warm; // settles: released by the clear
       await expect(unwrapV2(event, me)).rejects.toThrow(/no cached symmetric key/);
-
-      // The next account's unwrap is not stuck behind the released warm.
-      const next = generateSecretKey();
-      const friend = generateSecretKey();
-      const wrapped = await wrapV2(friend, getPublicKey(next), 'next account');
-      clearConversationKeyCache();
-      await getSymmetricKey(next, getPublicKey(friend));
-      expect((await unwrapV2(wrapped.event, next)).content).toBe('next account');
     });
 
     it('a secret key zeroed in place (logout) still fails to derive, as before', async() => {
@@ -513,15 +482,13 @@ describe('PhantomChat Protocol v2 (AES-256-GCM)', () => {
 
     it('a clear (logout) mid-warm stops it: no key of the cleared identity comes back', async() => {
       const me = generateSecretKey();
-      const myPk = getPublicKey(me);
       const peers = contacts(12);
-      const sender = peers[11];
-      const {event} = await wrapV2(sender.sk, myPk, 'must stay unreadable');
+      const {event} = await wrapV2(peers[11].sk, getPublicKey(me), 'must stay unreadable');
       clearConversationKeyCache();
 
       const warm = warmSymmetricKeyCache(me, peers.map((p) => p.pk));
       clearConversationKeyCache();
-      await warm;
+      await warm.catch(() => {});
       await expect(unwrapV2(event, me)).rejects.toThrow(/no cached symmetric key/);
     });
   });

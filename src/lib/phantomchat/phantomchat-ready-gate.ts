@@ -28,48 +28,30 @@
  * whichever comes first. Late signals are ignored (first resolution wins).
  */
 
-export type ReadySignal = 'previews';
-
-/** Every signal the splash waits on. Local work only — never the network. */
-export const READY_SIGNALS: readonly ReadySignal[] = ['previews'];
-
 /** Upper bound on the splash hold, counted from the mount. The chat list
  * paints from IndexedDB well under this even on a slow phone; this is the
  * "local work is stuck" escape hatch so the app always becomes usable. */
 export const READY_TIMEOUT_MS = 4_000;
 
-const landed = new Set<ReadySignal>();
+let ready = false;
 const waiters: Array<() => void> = [];
 
-function allLanded(): boolean {
-  return READY_SIGNALS.every((s) => landed.has(s));
+/** The chat list is ready to show ('previews', see above). Idempotent: the
+ * preview refresh landing after the paint watcher is a no-op. */
+export function markChatListReady(): void {
+  if(ready) return;
+  ready = true;
+  for(const resolve of waiters.splice(0, waiters.length)) resolve();
 }
 
-/** Record that a readiness signal has landed. Idempotent; extra calls (e.g.
- * the preview refresh after the paint watcher already marked) are no-ops. */
-export function markChatListReady(signal: ReadySignal): void {
-  if(landed.has(signal)) return;
-  landed.add(signal);
-  if(allLanded()) {
-    const pending = waiters.splice(0, waiters.length);
-    for(const resolve of pending) resolve();
-  }
-}
-
-/** Resolve when every signal has landed, or after `timeoutMs` (default
+/** Resolve once the list is ready, or after `timeoutMs` (default
  * READY_TIMEOUT_MS) — whichever comes first. Never rejects. */
 export function whenChatListReady(timeoutMs: number = READY_TIMEOUT_MS): Promise<void> {
-  if(allLanded()) return Promise.resolve();
+  if(ready) return Promise.resolve();
   return new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if(done) return;
-      done = true;
-      resolve();
-    };
-    waiters.push(finish);
+    waiters.push(resolve);
     if(typeof setTimeout !== 'undefined') {
-      setTimeout(finish, timeoutMs);
+      setTimeout(resolve, timeoutMs);
     }
   });
 }
@@ -104,6 +86,6 @@ export function whenBootSettled(): Promise<void> {
 /** Test hook — drops all signal state so a suite (or a re-login) re-gates its
  * own boot from scratch. Pending waiters resolve rather than hang. */
 export function resetChatListReady(): void {
-  landed.clear();
+  ready = false;
   waiters.splice(0, waiters.length).forEach((resolve) => resolve());
 }

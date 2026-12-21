@@ -224,7 +224,7 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
       // the init below keeps flowing while the rows paint. The 8/8 'Ready'
       // progress update lives inside this callback (splash rework): the bar
       // reaches 100% the moment the splash lifts, never before.
-      const stopChatListPaintWatch = watchChatListPaint(() => markChatListReady('previews'));
+      const stopChatListPaintWatch = watchChatListPaint(() => markChatListReady());
       void whenChatListReady().then(() => {
         stopChatListPaintWatch();
         bootProgress?.(8, 8, 'Ready');
@@ -1067,8 +1067,8 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
             launchedWithDeepLink: isChatDeepLink(launchHash),
             isMobile: () => mediaSizes.activeScreen === ScreenSize.mobile
           }).previewsReady
-          .then(() => markChatListReady('previews'))
-          .catch(() => markChatListReady('previews'));
+          .then(() => markChatListReady())
+          .catch(() => markChatListReady());
         } catch(err) {
           console.warn('[PhantomChatOnboardingIntegration] launch dialogs init failed:', err);
         }

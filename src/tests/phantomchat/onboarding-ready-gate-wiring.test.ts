@@ -77,9 +77,9 @@ describe('cold-start ready gate — PhantomChat identity flow', () => {
 
   it('marks the local signal from the chat-list paint AND the preview refresh', () => {
     // Paint watcher: the cached list on screen with its previews (warm boot).
-    expect(flowSrc).toMatch(/watchChatListPaint\(\s*\(\)\s*=>\s*markChatListReady\('previews'\)\s*\)/);
+    expect(flowSrc).toMatch(/watchChatListPaint\(\s*\(\)\s*=>\s*markChatListReady\(\)\s*\)/);
     // Refresh: completes previews the cached list was missing (cold profile).
-    expect(flowSrc).toMatch(/previewsReady\s*\.then\(\(\)\s*=>\s*markChatListReady\('previews'\)\)/);
+    expect(flowSrc).toMatch(/previewsReady\s*\.then\(\(\)\s*=>\s*markChatListReady\(\)\)/);
     // The watcher starts after the mount (no rows exist before it) and stops
     // when the gate resolves.
     const mount = flowSrc.indexOf('await pageIm.default.mount()');
@@ -112,7 +112,7 @@ describe('cold-start ready gate — PhantomChat identity flow', () => {
 
   it('gate still resolves bounded — stuck local work can never wedge the splash', () => {
     // Timeout escape hatch must stay in the gate module.
-    expect(gateSrc).toMatch(/setTimeout\s*\(\s*finish\s*,\s*timeoutMs\s*\)/);
+    expect(gateSrc).toMatch(/setTimeout\s*\(\s*resolve\s*,\s*timeoutMs\s*\)/);
     expect(gateSrc).toMatch(/READY_TIMEOUT_MS\s*=\s*4_000/);
   });
 

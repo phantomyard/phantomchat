@@ -9,7 +9,7 @@
 import {Logger, logger} from '@lib/logger';
 import {NostrRelay, DecryptedMessage, NostrEvent, type WalkOutcome} from './nostr-relay';
 import {wrapNip17Message, wrapEditV2, wrapNip17Edit, rewrapNip17Message, rewrapV2,
-  rewrapV2WithSelf, isLegacyWrap, warmSymmetricKeyCache, UnsignedEvent} from './nostr-crypto';
+  rewrapV2WithSelf, isLegacyWrap, deferSymmetricKeyWarm, UnsignedEvent} from './nostr-crypto';
 import {getNostrWrapClient} from './nostr-wrap-client';
 import {getNostrUnwrapClient} from './nostr-unwrap-client';
 import {getMessageStore} from './message-store';
@@ -31,7 +31,6 @@ import {
 } from './relay-ranking';
 import {getGroupIdFromRumor} from './group-control-messages';
 import {closeOnVersionChange} from './idb-close-on-versionchange';
-import {whenBootSettled} from './phantomchat-ready-gate';
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -1152,8 +1151,8 @@ export class NostrRelayPool {
     // derive the symmetric key from the event alone; the caches MUST be warmed
     // per-peer at startup. The unwrap worker (its own isolate, its own empty
     // cache) is told before any relay is dialed and queues every unwrap behind
-    // its warm; the main thread's fallback copy fills in slices behind the
-    // connect (see warmV2KeyCache). Failures are swallowed so a store/identity
+    // its warm; the main thread's fallback copy is derived when first needed
+    // (see warmV2KeyCache). Failures are swallowed so a store/identity
     // quirk never blocks connectivity.
     await this.warmV2KeyCache();
 
@@ -1243,14 +1242,8 @@ export class NostrRelayPool {
       // unwrap behind it.
       getNostrUnwrapClient().warm(this.privateKeyBytes, peers);
       // The main thread's copy backs only the fallback (worker timeout, no
-      // worker). Deriving it is a synchronous secp256k1 ECDH per peer — once
-      // ~250 ms of one long task on a phone, in front of the first relay dial
-      // and the first paint of the chat list — so it waits for the launch to
-      // settle (whenBootSettled, bounded) and then runs in slices. A fallback
-      // unwrap before then starts it at once and waits for it (unwrapV2).
-      void warmSymmetricKeyCache(this.privateKeyBytes, peers, {after: whenBootSettled()}).catch((err) => {
-        this.log.warn('[NostrRelayPool] warmV2KeyCache failed (non-fatal):', err);
-      });
+      // worker): derived the first time a fallback unwrap needs it.
+      deferSymmetricKeyWarm(this.privateKeyBytes, peers);
     } catch(err) {
       this.log.warn('[NostrRelayPool] warmV2KeyCache failed (non-fatal):', err);
     }
