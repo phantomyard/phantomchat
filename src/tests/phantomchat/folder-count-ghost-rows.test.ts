@@ -50,6 +50,8 @@ function makeStorage(filterId: number, filteredDialogs: ReturnType<typeof mkDial
 
   Object.assign(ds as any, {
     cachedResults: {},
+    allDialogsLoaded: {},
+    appStateManager: {pushToState: vi.fn()},
     appPeersManager: {isBotforum: () => false},
     appUsersManager: {fillContacts: () => ({cached: true, promise: Promise.resolve()})},
     filtersStorage: {reloadMissingPeerIds: vi.fn(() => undefined as undefined)},

@@ -74,6 +74,13 @@ export type AnyDialog = Dialog | ForumTopic | SavedDialog;
 export const GLOBAL_FOLDER_ID: REAL_FOLDER_ID = undefined;
 
 // let spentTime = 0;
+// System folders whose membership is decided locally from the whole dialog set.
+const LOCALLY_COMPLETE_FOLDERS: ReadonlySet<number> = new Set([
+  FOLDER_ID_ARCHIVE,
+  FOLDER_ID_GROUPS,
+  FOLDER_ID_SESSION
+]);
+
 export default class DialogsStorage extends AppManager {
   private storage: AppStoragesManager['storages']['dialogs'];
 
@@ -1859,7 +1866,11 @@ export default class DialogsStorage extends AppManager {
       }
     }
 
-    const loadedAll = this.isDialogsLoaded(realFolderId);
+    // A locally filtered system folder (Archive, Groups, Sessions) latches its
+    // own marker below. Its first page usually comes back with an offset date
+    // set, which makes realFolderId the global folder, so check both.
+    const loadedAll = this.isDialogsLoaded(realFolderId) ||
+      (!query && LOCALLY_COMPLETE_FOLDERS.has(filterId) && this.isDialogsLoaded(filterId));
     const isEnoughDialogs = curDialogStorage.length >= (offset + limit);
     if((isServerSearchSupported ? false : query) || loadedAll || isEnoughDialogs || forceLocal) {
       const dialogs = curDialogStorage.slice(offset, offset + limit);
@@ -1929,6 +1940,17 @@ export default class DialogsStorage extends AppManager {
       }
 
       folder.count = isLocallyFilteredFolder ? curDialogStorage.length : result.count;
+
+      // The virtual server answers every getDialogs with the WHOLE local
+      // dialog set, and that set is persisted and restored at boot. So once one
+      // fetch has come back, a locally filtered system folder is complete.
+      // Without this latch Sessions, Groups and Archived never trusted the
+      // saved list: every launch with fewer than a page of rows rescanned
+      // every conversation in IndexedDB while the tab showed ghost rows.
+      // Later changes reach these folders as live dialog updates.
+      if(LOCALLY_COMPLETE_FOLDERS.has(filterId) && !this.isDialogsLoaded(filterId)) {
+        this.setDialogsLoaded(filterId, true);
+      }
 
       offset = 0;
       if(offsetIndex > 0) {
