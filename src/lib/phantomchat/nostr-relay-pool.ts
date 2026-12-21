@@ -3440,6 +3440,7 @@ export class NostrRelayPool {
     if(this.backfillPollInFlight) return;
     this.backfillPollInFlight = true;
     this.lastCatchUpAt = Date.now();
+    const cursorBefore = this.backfillCursor;
     try {
       // Reach back to the WATERMARK, not to a fixed wall-clock window.
       //
@@ -3528,6 +3529,15 @@ export class NostrRelayPool {
       await this.refetchPendingWraps();
     } finally {
       this.backfillPollInFlight = false;
+    }
+
+    // A deep backlog hits the page cap (BACKFILL_MAX_PAGES) and leaves the gap
+    // open below a new cursor. Keep draining now instead of one page-cap's
+    // worth per BACKFILL_POLL_INTERVAL_MS: a 2,000-wrap backlog otherwise takes
+    // minutes to land. Only while the cursor MOVES — a stalled or unproductive
+    // walk waits for the next poll as before, so this can never spin.
+    if(this.backfillGapOpen && this.backfillCursor !== undefined && this.backfillCursor !== cursorBefore) {
+      setTimeout(() => void this.backfillRecent(), 0);
     }
   }
 
