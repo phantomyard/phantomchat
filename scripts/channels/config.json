@@ -299,8 +299,8 @@
     },
     "src/lib/appImManager.ts": {
       "stable": "79f1ec4ecc6537f7e427a1edacf53d1c97df672414a5287cdbd6a88dba495c3c",
-      "preview": "79f1ec4ecc6537f7e427a1edacf53d1c97df672414a5287cdbd6a88dba495c3c",
-      "reason": "Selected-chat read-state UI only: mobile Back hides the retained pane and restores unread counts; re-entry clears them using existing monotonic read cursors and the existing Worker bridge. No new store, schema, identity, key, or wire-format change. Routes pasted and dropped files into the composer attachment tray when the open chat is a PhantomChat peer, after the existing open-popup check. Every other chat keeps the existing PopupNewMedia handling; no storage format, database or IPC change. Requires independent content review."
+      "preview": "5d5f454077a5141a63992fc7cf9758b63f07166af6448219d766f449c81df88b",
+      "reason": "Selected-chat read-state UI only: mobile Back hides the retained pane and restores unread counts; re-entry clears them using existing monotonic read cursors and the existing Worker bridge. No new store, schema, identity, key, or wire-format change. Routes pasted and dropped files into the composer attachment tray when the open chat is a PhantomChat peer, after the existing open-popup check. Every other chat keeps the existing PopupNewMedia handling; no storage format, database or IPC change. Requires independent content review. | Sound-effect removal (#553): no sent-message audio player or listener and no animated-emoji sound playback; removes only AudioAssetPlayer use and audio-element creation. No stored-format, schema, wire or protocol change. Independent exact-head review required."
     },
     "src/lib/appManagers/appUsersManager.ts": {
       "stable": "d2e77c71a6ce54c508f7a8520a4d5bc5dda51b998a95091f4b77bc7a3ea6043c",
@@ -1461,6 +1461,111 @@
       "stable": "612329e1de5e0256baaf245a5b6aeffba64a91c66ff0f82354feb5ac6eaf37e7",
       "preview": "b13cc8e5645219d80a530f8f72bcdaf540cc38bb847ee38ed3e7223efbf6c57a",
       "reason": "Startup/sync performance (#543): render-path, timing and in-memory caching. One additive localStorage key (phantomchat-canonical-relays, a disposable relay-list cache, ignored when absent or malformed); no schema, database, existing key or protocol change."
+    },
+    "public/assets/audio/call_busy.mp3": {
+      "stable": "8a0e8892c526ae1cf217942e216158394b2ed1669a300b9617d72cb6d887284c",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/call_connect.mp3": {
+      "stable": "55c2971ea069fa44e585b164993e85361a177e4835702b7fbcc184cde5ca555d",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/call_end.mp3": {
+      "stable": "182d87848a26c752e263d306d77dab96550aaf15e4ee47b01baad655ef72a511",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/call_incoming.mp3": {
+      "stable": "4947040b18cb04625bbac3d649873173dd3ec2dcf8cb5fb0bb6fde6cd94e6097",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/call_outgoing.mp3": {
+      "stable": "188c54ce60d9f52a9fdf5ccca5e6a0936905d4e0c9d2cc119d06595d6ad9c478",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/group_call_connect.mp3": {
+      "stable": "6c4aa860025d2334c138b54ae4456c3f3412e4fbae82eef001093c6dec7332da",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/group_call_end.mp3": {
+      "stable": "02e41729c149434e4e54d7009995a7cd97a6c0296ae0edfdffa4766ef7edd6b6",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/group_call_start.mp3": {
+      "stable": "d407c1d652abfb41ff9789dee906c4f52a8c390aa86836175a9e54fb257a1662",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/message_sent.mp3": {
+      "stable": "a38bc511c2a36aedbc70e8edc676cce32f34778d3b13738af9db1870a70bf508",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/notification.mp3": {
+      "stable": "86093551f5a7f68c7dcac947bd8dc54c6a79dd9a5d83f7e40116d640eb28c7d6",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/voip_connecting.mp3": {
+      "stable": "d149da31793a6acc4d29fe4006e280b2a66099abc8d00f18262ffe0add942aa3",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/voip_failed.mp3": {
+      "stable": "4777301b6eba13fa03489592053ff97a7d167c8b5be435b562495d8720b03f47",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/voip_onallowtalk.mp3": {
+      "stable": "43b003b15dfe8defc6a90f241baef3bfd7f7e5bb59c47210ee853c6d2b85a82b",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "public/assets/audio/voip_recordstart.mp3": {
+      "stable": "9ef3a7ea173ba39a452a3d1334c2b6cde54c9154f7f2eaab4f06638ff4f479fc",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): app sound-effect audio asset deleted; no remaining references in app, service worker or build. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "src/components/call/getAudioAsset.ts": {
+      "stable": "1c402bd3ccf23306ae4f09bfc84bc0ff8b0d1bc9f93c1c2710dd22ad3935d38f",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): call tone asset map deleted, importer removed. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "src/components/groupCall/getAudioAsset.ts": {
+      "stable": "d0d85e7ee182417631ff40c33e0d3ad2b86ea1abf780ace0d637323621765061",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): group-call tone asset map deleted, importer removed. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "src/components/sidebarLeft/tabs/notifications.tsx": {
+      "stable": "5dd710376ffa2b601cdffdd46dc626e72748612cecb9b5897a207bf939114da8",
+      "preview": "70869f8fb073f5b210803f15a51fd9ecad58e676a78e82848072f43d17702c48",
+      "reason": "Sound-effect removal (#553): Sound and Sound Effects settings sections removed; desktop notification section untouched. Persisted notifications settings keys unchanged. Independent exact-head review required."
+    },
+    "src/helpers/audioAssetPlayer.ts": {
+      "stable": "9c170def239c145656242f79e792e235f3b30a7c964b7c8a093f0711636f9880",
+      "preview": "absent",
+      "reason": "Sound-effect removal (#553): audio asset player helper deleted, all its importers removed. No storage, schema or wire change. Independent exact-head review required."
+    },
+    "src/lib/calls/callsController.ts": {
+      "stable": "906bf976bb6551dbb5a0d23b20573da3f197dff58e979af6b3abebb85a72e00a",
+      "preview": "dc53af6de1ed775c1fc15ba44a4685fb74564067bfc04fe69f830d99fb5bfef3",
+      "reason": "Sound-effect removal (#553): call tones no longer play on state changes; call state transitions and timeouts unchanged. No stored-format, schema or wire change. Independent exact-head review required."
+    },
+    "src/lib/calls/groupCallsController.ts": {
+      "stable": "91d9f298910fc2fd0cf361c713c43638b0a68fc47ec0131339f2a7137edd5ff1",
+      "preview": "c814613fbd933c81b477fe5aa9b2e51dcebfadd25ff260432069f7a6e05c4b98",
+      "reason": "Sound-effect removal (#553): group-call tones and connecting sound removed; connection and state logic unchanged. No stored-format, schema or wire change. Independent exact-head review required."
+    },
+    "src/lib/uiNotificationsManager.ts": {
+      "stable": "bed1af3330832181ceb35e495ba78459c4d8c4a306085cd66f2bcbed51f316f8",
+      "preview": "09da38256a6907924611b23a6ecfceb8ae07ce2bb9e2b32ef1419408c527e122",
+      "reason": "Sound-effect removal (#553): no notification audio player, testSound or sound-reset bookkeeping; desktop notification display unchanged. No storage, schema or wire change. Independent exact-head review required."
     }
   }
 }
