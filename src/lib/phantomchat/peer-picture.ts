@@ -8,30 +8,47 @@ import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 export const PEER_PICTURE_GRACE_MS = 150;
 
 /**
- * Load a contact's picture (from a Blossom host) into `img` without letting it
- * hold the chat list: every row awaits its avatar before a page of rows
- * replaces the loading skeleton, so a slow or dead host would keep the whole
- * page on ghost rows.
+ * Paint a contact's picture (from a Blossom host) into `img`, or the fallback
+ * (sigil) while it is slow or broken. Every chat row awaits its avatar before
+ * a page of rows replaces the loading skeleton, so a slow or dead host must not
+ * hold the row past PEER_PICTURE_GRACE_MS (ghost chat list).
  *
- * Calls `onLate` when the picture decodes after the grace period, so the
- * caller can paint it over the sigil it showed meanwhile.
+ * A decoded picture is authoritative: if it lands late it replaces a fallback
+ * already painted, and a fallback still rendering when it lands is dropped.
  *
- * @returns true if the picture decoded within the grace period, false if it
- * failed, undefined if it is still loading.
+ * @param paint paints an element; must itself check the caller's cancellation.
+ * @param renderFallback resolves to the fallback's painter, or undefined if
+ *   the render was cancelled.
+ * @returns whether anything was painted.
  */
-export async function loadPeerPicture(
+export async function paintPeerPicture(
   img: HTMLImageElement,
   url: string,
   useCache: boolean | undefined,
-  onLate: () => void
-): Promise<boolean | undefined> {
+  paint: (el: HTMLElement) => void,
+  renderFallback: () => Promise<(() => void) | undefined>
+): Promise<boolean> {
   // renderImageFromUrlPromise resolves on error too: only a picture that
   // actually decoded counts.
   const decoded = renderImageFromUrlPromise(img, url, useCache).then(() => img.naturalWidth > 0);
   const ready = await Promise.race([decoded, pause(PEER_PICTURE_GRACE_MS).then((): undefined => undefined)]);
-  if(ready === undefined) {
-    decoded.then((ok) => ok && onLate());
+  if(ready) {
+    paint(img);
+    return true;
   }
 
-  return ready;
+  let pictureShown = false;
+  if(ready === undefined) {
+    decoded.then((ok) => {
+      if(!ok) return;
+      pictureShown = true;
+      paint(img);
+    });
+  }
+
+  const paintFallback = await renderFallback();
+  if(pictureShown) return true;
+  if(!paintFallback) return false;
+  paintFallback();
+  return true;
 }

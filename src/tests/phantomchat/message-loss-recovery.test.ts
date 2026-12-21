@@ -427,6 +427,35 @@ describe('message-loss recovery', () => {
       expect(relay.pagedCalls).toHaveLength(0);
     });
 
+    it('the startup walk truncating at boot drains at once too', async() => {
+      const t0 = 1_800_000_000;
+      vi.useFakeTimers();
+      vi.setSystemTime(t0 * 1000);
+
+      // The FIRST walk is the boot walk (initialize → backfill()): truncate it.
+      const original = MockNostrRelayClass.prototype.getMessagesPaged;
+      const spy = vi.spyOn(MockNostrRelayClass.prototype, 'getMessagesPaged')
+      .mockImplementationOnce(function(this: any, since?: number, until?: number) {
+        this.stored.push(makeMsg('rumor-newest', t0 + 900));
+        this.truncateAt = t0 + 500;
+        return original.call(this, since, until);
+      });
+
+      const pool = new NostrRelayPool({relays: [RELAYS[0]], onMessage: vi.fn()});
+      await pool.initialize();
+      pool.subscribeMessages();
+      await (pool as any).startupWalk;
+      expect((pool as any).backfillGapOpen).toBe(true);
+
+      const relay = mockRelayInstances[0];
+      relay.pagedCalls.length = 0;
+      relay.stored.push(makeMsg('rumor-older', t0 + 300));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(relay.pagedCalls[0]?.until).toBe(t0 + 500);
+      expect((pool as any).backfillGapOpen).toBe(false);
+      spy.mockRestore();
+    });
+
     it('a walk truncated at the SAME cursor waits for the poll (never spins)', async() => {
       const t0 = 1_800_000_000;
       vi.useFakeTimers();

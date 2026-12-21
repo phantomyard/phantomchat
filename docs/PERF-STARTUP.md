@@ -42,7 +42,7 @@ taken from the code.
 | `await whenSubscribed(5000)` before the chat page mounted | 5 s bound (code); on a fresh pool it answered at once, its relay entries not existing yet | removed: relays connect in the background; the NIP-65 publish stays queued in the pool, as before |
 | `await fetch('/relays.json')` before the relay pool, no timeout | 1 RTT; unbounded on a captive network | last fetched list (or the build's defaults) at once, revalidated in the background |
 | Identity import from the BIP-39 seed (PBKDF2 2048 × HMAC-SHA512 + BIP-32) at boot **and at every relay socket open** | ~10 ms per import on a desktop core, ~4× that throttled | nsec route verified against the account npub: ~0.3 ms (`importStoredAccount`) |
-| v2 symmetric-key warm: one synchronous ECDH per contact on the main thread, before the first relay dial | ~250 ms long task (40 contacts) | worker warms first; the main-thread fallback copy is derived in slices after the boot settles, and an unwrap that needs it starts and waits for it |
+| v2 symmetric-key warm: one synchronous ECDH per contact on the main thread, before the first relay dial | ~250 ms long task (40 contacts) | worker warms first; the main-thread fallback copy is never derived at boot — the first fallback unwrap derives it for all peers in one batch and awaits it before decrypting |
 | Preview refresh: each per-peer reload batch read every conversation from IndexedDB | reads ∝ peers × batches | peers filtered before any per-conversation read |
 | Dialogs placeholder shimmer: a full-size canvas redrawn every frame under the opaque splash | a canvas commit every frame | not drawn while the splash covers it |
 | rlottie worker preload 200 ms after the list mounts | competes with the list paint | after the boot settles |
@@ -151,7 +151,7 @@ are what to read.
 * `onboarding-ready-gate-wiring.test.ts` — nothing network-bound before the
   gate; the gate is wired to the paint watcher.
 * `chat-list-paint.test.ts`, `dialogsPlaceholderBootSplash.test.ts`,
-  `v2-crypto.test.ts` (sliced, deferred warm), `nostr-identity.test.ts`
+  `v2-crypto.test.ts` (lazy fallback warm), `nostr-identity.test.ts`
   (verified nsec fast path), `relays-json.test.ts` (cached list, defaults kept
   identical to `public/relays.json`), `virtual-mtproto-server.test.ts`
   (per-peer reload reads only its peers).

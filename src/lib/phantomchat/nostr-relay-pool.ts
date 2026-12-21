@@ -3255,6 +3255,9 @@ export class NostrRelayPool {
         this.streamRelayWalk(entry, since, resumeFrom, 'backfill', claim)));
       this.applyWalkEvidence(pages);
     });
+    // Boot is the deepest backlog there is, and first connect skips the
+    // reconnect backfill — nothing else resumes this walk before the poll.
+    this.drainIfProgressing(resumeFrom);
   }
 
   /**
@@ -3531,11 +3534,18 @@ export class NostrRelayPool {
       this.backfillPollInFlight = false;
     }
 
-    // A deep backlog hits the page cap (BACKFILL_MAX_PAGES) and leaves the gap
-    // open below a new cursor. Keep draining now instead of one page-cap's
-    // worth per BACKFILL_POLL_INTERVAL_MS: a 2,000-wrap backlog otherwise takes
-    // minutes to land. Only while the cursor MOVES — a stalled or unproductive
-    // walk waits for the next poll as before, so this can never spin.
+    this.drainIfProgressing(cursorBefore);
+  }
+
+  /**
+   * A deep backlog hits the page cap (BACKFILL_MAX_PAGES) and leaves the gap
+   * open below a new cursor. Keep draining now instead of one page-cap's
+   * worth per BACKFILL_POLL_INTERVAL_MS: a 2,000-wrap backlog otherwise takes
+   * minutes to land. Only while the cursor MOVES — a stalled or unproductive
+   * walk waits for the next poll as before, so this can never spin. Called
+   * after the startup walk and after every poll tick.
+   */
+  private drainIfProgressing(cursorBefore: number | undefined): void {
     if(this.backfillGapOpen && this.backfillCursor !== undefined && this.backfillCursor !== cursorBefore) {
       setTimeout(() => void this.backfillRecent(), 0);
     }
