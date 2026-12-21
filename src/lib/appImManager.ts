@@ -101,12 +101,10 @@ import type {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {Middleware} from '@helpers/middleware';
 import lottieLoader from '@lib/rlottie/lottieLoader';
 import wrapStickerAnimation, {emojiAnimationContainer} from '@components/wrappers/stickerAnimation';
-import onMediaLoad from '@helpers/onMediaLoad';
 import throttle from '@helpers/schedulers/throttle';
 import appDownloadManager from '@lib/appDownloadManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import {findUpAvatar} from '@components/avatarNew';
-import safePlay from '@helpers/dom/safePlay';
 import {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
 import PopupWebApp from '@components/popups/webApp';
 import {setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
@@ -129,7 +127,6 @@ import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';
 import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import IS_WEB_APP_BROWSER_SUPPORTED from '@environment/webAppBrowserSupport';
 import ChatAudio from '@components/chat/audio';
-import AudioAssetPlayer from '@helpers/audioAssetPlayer';
 import {MyMessage} from '@appManagers/appMessagesManager';
 import {canUploadAsWhenEditing} from '@components/chat/utils';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
@@ -215,7 +212,6 @@ export class AppImManager extends EventListenerBase<{
 
   public isShiftLockShortcut = false;
 
-  private audioAssetPlayer: AudioAssetPlayer<Record<'message_sent', string>>;
 
   private chatPositions: {
     [peerId_threadId: string]: ChatSavedPosition;
@@ -671,28 +667,6 @@ export class AppImManager extends EventListenerBase<{
 
     this.chatAudio = new ChatAudio(this, managers);
     this.columnEl.append(this.chatAudio.container);
-
-    this.audioAssetPlayer = new AudioAssetPlayer({
-      message_sent: 'message_sent.mp3'
-    });
-
-    rootScope.addEventListener('message_sent', () => {
-      if(!rootScope.settings.notifications.sentMessageSound) {
-        return;
-      }
-
-      const currentTab = apiManagerProxy.getTabState();
-      const accountOtherTabs = apiManagerProxy.getAllTabStates().filter((tab) =>
-        tab.accountNumber === currentTab.accountNumber &&
-        tab.id !== currentTab.id
-      );
-      if(
-        !currentTab.idleStartTime ||
-        accountOtherTabs.every((tab) => (tab.idleStartTime || Infinity) < currentTab.idleStartTime)
-      ) {
-        this.audioAssetPlayer.playWithThrottle({name: 'message_sent', volume: 0.2}, 300);
-      }
-    });
 
     if(IS_CALL_SUPPORTED) {
       callsController.addEventListener('instance', ({instance/* , hasCurrent */}) => {
@@ -3042,28 +3016,6 @@ export class AppImManager extends EventListenerBase<{
 
     const animation = !container.classList.contains('custom-emoji') ? lottieLoader.getAnimation(container) : undefined;
     if(animation?.paused) {
-      const doc = await managers.appStickersManager.getAnimatedEmojiSoundDocument(emoji);
-      if(doc) {
-        const audio = document.createElement('audio');
-        audio.style.display = 'none';
-        container.parentElement.append(audio);
-
-        try {
-          const url = await appDownloadManager.downloadMediaURL({media: doc});
-
-          audio.src = url;
-          safePlay(audio);
-          await onMediaLoad(audio, undefined, true);
-
-          audio.addEventListener('ended', () => {
-            audio.src = '';
-            audio.remove();
-          }, {once: true});
-        } catch(err) {
-
-        }
-      }
-
       animation.autoplay = true;
       animation.restart();
     }

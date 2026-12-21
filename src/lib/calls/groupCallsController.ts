@@ -4,7 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import getGroupCallAudioAsset from '@components/groupCall/getAudioAsset';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {GroupCallParticipant, GroupCallParticipantVideo, GroupCallParticipantVideoSourceGroup} from '@layer';
@@ -49,14 +48,12 @@ export function generateSelfVideo(source: Ssrc, audioSource?: number): GroupCall
 export class GroupCallsController extends EventListenerBase<{
   instance: (instance: GroupCallInstance) => void
 }> {
-  private audioAsset: ReturnType<typeof getGroupCallAudioAsset>;
   private log: ReturnType<typeof logger>;
   private currentGroupCall: GroupCallInstance;
   private managers: AppManagers;
 
   public construct(managers: AppManagers) {
     this.managers = managers;
-    this.audioAsset = getGroupCallAudioAsset();
     this.log = logger('GCC');
 
     rootScope.addEventListener('group_call_update', (groupCall) => {
@@ -90,19 +87,7 @@ export class GroupCallsController extends EventListenerBase<{
     }
   }
 
-  public startConnectingSound() {
-    this.stopConnectingSound();
-    this.audioAsset.playWithTimeout({name: 'connect', loop: true}, 2500);
-  }
-
-  public stopConnectingSound() {
-    this.audioAsset.stop();
-    this.audioAsset.cancelDelayedPlay();
-  }
-
   public async joinGroupCall(chatId: ChatId, groupCallId: GroupCallId, muted = IS_MUTED, rejoin?: boolean, joinVideo?: boolean) {
-    this.audioAsset.createAudio();
-
     this.log(`joinGroupCall chatId=${chatId} id=${groupCallId} muted=${muted} rejoin=${rejoin}`);
 
     let streamManager: StreamManager;
@@ -154,8 +139,6 @@ export class GroupCallsController extends EventListenerBase<{
       currentGroupCall.addEventListener('state', (state) => {
         if(this.currentGroupCall === currentGroupCall && state === GROUP_CALL_STATE.CLOSED) {
           this.setCurrentGroupCall(null);
-          this.stopConnectingSound();
-          this.audioAsset.play({name: 'end'});
           rootScope.dispatchEvent('chat_update', currentGroupCall.chatId);
         }
       });
@@ -187,11 +170,6 @@ export class GroupCallsController extends EventListenerBase<{
         currentGroupCall.dispatchEvent('state', currentGroupCall.state);
 
         const {iceConnectionState} = connection;
-        if(iceConnectionState === 'disconnected' || iceConnectionState === 'checking' || iceConnectionState === 'new') {
-          this.startConnectingSound();
-        } else {
-          this.stopConnectingSound();
-        }
 
         switch(iceConnectionState) {
           case 'checking': {
@@ -210,7 +188,6 @@ export class GroupCallsController extends EventListenerBase<{
           case 'connected': {
             if(!currentGroupCall.joined) {
               currentGroupCall.joined = true;
-              this.audioAsset.play({name: 'start'});
               this.managers.appGroupCallsManager.getGroupCallParticipants(groupCallId);
             }
 
@@ -241,8 +218,6 @@ export class GroupCallsController extends EventListenerBase<{
 
       this.setCurrentGroupCall(currentGroupCall);
       log('set currentGroupCall', groupCallId, currentGroupCall);
-
-      this.startConnectingSound();
 
       return connectionInstance.negotiate();
     }

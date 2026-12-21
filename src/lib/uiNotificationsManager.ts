@@ -13,7 +13,6 @@ import {IS_MOBILE} from '@environment/userAgent';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
-import tsNow from '@helpers/tsNow';
 import {Reaction, User} from '@layer';
 import I18n, {FormatterArguments, LangPackKey} from '@lib/langPack';
 import singleInstance from '@lib/singleInstance';
@@ -41,7 +40,6 @@ import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockS
 import {StateSettings} from '@config/state';
 import {useAppSettings} from '@stores/appSettings';
 import {unwrap} from 'solid-js/store';
-import AudioAssetPlayer from '@helpers/audioAssetPlayer';
 import {createEffect, createRoot, on} from 'solid-js';
 import appNavigationController from '@components/appNavigationController';
 
@@ -82,7 +80,6 @@ export class UiNotificationsManager {
   private notificationsShown: {[key: NotificationKey]: MyNotification | true};
   private notificationsQueue: LazyLoadQueueBase;
   private notificationIndex: number;
-  private soundsPlayed: {[tag: string]: number};
   private vibrateSupport: boolean;
 
   private faviconElements: HTMLLinkElement[];
@@ -102,7 +99,6 @@ export class UiNotificationsManager {
 
   public accounts: Map<ActiveAccountNumber, Account>;
 
-  private audioAssetPlayer: AudioAssetPlayer<Record<'notification', string>>;
 
   private appSettings: StateSettings;
 
@@ -161,7 +157,6 @@ export class UiNotificationsManager {
     this.notificationsShown = {};
     this.notificationsQueue = new LazyLoadQueueBase(1);
     this.notificationIndex = 0;
-    this.soundsPlayed = {};
     this.vibrateSupport = IS_VIBRATE_SUPPORTED;
 
     this.faviconElements = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="alternate icon"]'));
@@ -181,19 +176,11 @@ export class UiNotificationsManager {
 
     this.accounts = new Map();
 
-    this.audioAssetPlayer = new AudioAssetPlayer({
-      notification: 'notification.mp3'
-    });
-
     this.appSettings = useAppSettings()[0];
 
     // * set listeners
 
     rootScope.addEventListener('settings_updated', this.updateLocalSettings);
-
-    rootScope.addEventListener('notification_reset', (peerString) => {
-      this.soundReset(peerString);
-    });
 
     rootScope.addEventListener('notification_cancel', (str) => {
       this.cancel(str);
@@ -663,12 +650,6 @@ export class UiNotificationsManager {
     const key = data.key || 'k' + idx as NotificationKey;
     this.notificationsShown[key] = true;
 
-    const now = tsNow();
-    if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement) {
-      this.testSound(this.settings.volume);
-      this.soundsPlayed[data.tag] = now;
-    }
-
     if(!this.notificationsUiSupport ||
       'Notification' in window && Notification.permission !== 'granted') {
       return;
@@ -770,18 +751,10 @@ export class UiNotificationsManager {
     }
   }
 
-  public soundReset(tag: string) {
-    delete this.soundsPlayed[tag];
-  }
-
   // private requestPermission = () => {
   //   Notification.requestPermission();
   //   window.removeEventListener('click', this.requestPermission);
   // };
-
-  public testSound(volume: number) {
-    this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
-  }
 
   public async cancel(key: NotificationKey) {
     const notification = this.notificationsShown[key];

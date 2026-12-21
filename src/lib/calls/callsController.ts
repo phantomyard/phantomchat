@@ -4,12 +4,10 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import getCallAudioAsset from '@components/call/getAudioAsset';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArray';
-import AudioAssetPlayer from '@helpers/audioAssetPlayer';
 import bytesCmp from '@helpers/bytes/bytesCmp';
 import EventListenerBase from '@helpers/eventListenerBase';
 import tsNow from '@helpers/tsNow';
@@ -32,7 +30,6 @@ export class CallsController extends EventListenerBase<{
 }> {
   private log: ReturnType<typeof logger>;
   private managers: AppManagers;
-  private audioAsset: ReturnType<typeof getCallAudioAsset>;
   private instances: Map<CallId, CallInstance>;
   private sortedInstances: Array<CallInstance>;
   private tempId: number;
@@ -45,7 +42,6 @@ export class CallsController extends EventListenerBase<{
       return;
     }
 
-    this.audioAsset = getCallAudioAsset();
     this.tempId = 0;
     this.instances = new Map();
     this.sortedInstances = [];
@@ -178,28 +174,6 @@ export class CallsController extends EventListenerBase<{
         call.setHangUpTimeout(CALL_REQUEST_TIMEOUT, 'phoneCallDiscardReasonDisconnect');
       } else {
         call.clearHangUpTimeout();
-      }
-
-      if(currentCall === call || !currentCall) {
-        if(state === CALL_STATE.CLOSED) {
-          if(!call.isOutgoing && !call.wasTryingToJoin) { // incoming call has been accepted on other device or ended
-            this.audioAsset.stop();
-          } else if(call.wasTryingToJoin && !hasConnected) { // something has happened during the key exchanging
-            this.audioAsset.play({name: 'failed'});
-          } else {
-            this.audioAsset.play(call.discardReason._ === 'phoneCallDiscardReasonBusy' ? {name: 'busy'} : {name: 'end'});
-          }
-        } else if(state === CALL_STATE.PENDING) {
-          this.audioAsset.play({name: call.isOutgoing ? 'outgoing' : 'incoming', loop: true});
-        } else if(state === CALL_STATE.EXCHANGING_KEYS) {
-          this.audioAsset.playIfDifferent({name: 'connect'});
-        } else if(state === CALL_STATE.CONNECTING) {
-          if(call.duration) {
-            this.audioAsset.play({name: 'connect', loop: true});
-          }
-        } else {
-          this.audioAsset.stop();
-        }
       }
     });
 
