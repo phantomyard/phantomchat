@@ -34,6 +34,7 @@ import {mkdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node
 import {join} from 'node:path';
 import type {BridgeCall, KeyCipher} from './decisionModel';
 import {platformPersonas} from './platformModels';
+import {voicePicks} from './voiceModels';
 
 /** The receipt file, in `app.getPath('userData')`. */
 export const HANDOVER_FILE = 'phantomyard-handover.json';
@@ -254,18 +255,11 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
         // original, and this proves there is no key in it to hand over.
         keyless.push({source: VOICE_MODELS_FILE, encrypted_sha256});
       }
-      // Only a contact with a Voice ID picked carries the voice keys. The
-      // picker's loader (voiceModels.ts load()) also carries a legacy
-      // per-contact `overrides[persona].tts.voice` pick over when `voices` has
-      // no entry (skipping `remote:` ones), so the recipients follow the same
-      // rule or a pre-#468 profile fails as "no contact has a Voice ID".
-      const picks: Record<string, unknown> = parsed.voices && typeof parsed.voices === 'object' && !Array.isArray(parsed.voices)
-        ? {...parsed.voices as Record<string, unknown>} : {};
-      if(parsed.overrides && typeof parsed.overrides === 'object' && !Array.isArray(parsed.overrides)) {
-        for(const [persona, o] of Object.entries(parsed.overrides as Record<string, any>)) {
-          if(!persona.startsWith('remote:') && typeof o?.tts?.voice === 'string' && o.tts.voice) picks[persona] ??= o.tts.voice;
-        }
-      }
+      // Only a contact with a Voice ID picked carries the voice keys. Same
+      // shared parser VoiceModels.load() uses (current `voices` map plus the
+      // legacy `overrides[persona].tts.voice` layout), so the recipients can
+      // never drift from the picks the app reads.
+      const picks = voicePicks(parsed);
       const recipients = personas.filter((p) => Object.hasOwn(picks, p));
       for(const direction of ['tts', 'stt'] as const) {
         const apiKey = voiceKey(direction);

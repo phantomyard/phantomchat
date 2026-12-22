@@ -51,6 +51,28 @@ const channelRestartError = (): TaggedError =>
   Object.assign(new Error('Voice settings saved; channel restart failed'), {code: CHANNEL_RESTART});
 const record = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * Per-contact Voice ID picks from a stored settings object: the current
+ * `voices` map plus the legacy pre-#468 `overrides[persona].tts.voice` layout
+ * (`remote:` overrides belong to npub Phantoms and are skipped). Pure, so the
+ * hand-over receipt writer reads the same picks this class applies.
+ */
+export function voicePicks(raw: unknown): Record<string, string> {
+  const voices: Record<string, string> = {};
+  const r: Record<string, any> = record(raw) ? raw : {};
+  if(record(r.voices)) {
+    for(const [persona, voice] of Object.entries<any>(r.voices)) {
+      if(typeof voice === 'string' && voice) voices[persona] = voice;
+    }
+  }
+  if(record(r.overrides)) {
+    for(const [persona, o] of Object.entries<any>(r.overrides)) {
+      if(!persona.startsWith('remote:') && typeof o?.tts?.voice === 'string' && o.tts.voice) voices[persona] ??= o.tts.voice;
+    }
+  }
+  return voices;
+}
+
 /** Read a stored file, carrying an older layout's per-contact Voice IDs over. */
 function load(raw: any): State {
   const defaults = {} as Defaults;
@@ -59,14 +81,7 @@ function load(raw: any): State {
     defaults[d] = {...empty(), ...v};
     delete (defaults[d] as any).voice;
   }
-  const voices: Record<string, string> = record(raw?.voices) ? {...raw.voices} : {};
-  // Before: per-contact {tts: {endpoint, model, voice}} overrides, `remote:` ones for npub Phantoms.
-  if(record(raw?.overrides)) {
-    for(const [persona, o] of Object.entries<any>(raw.overrides)) {
-      if(!persona.startsWith('remote:') && typeof o?.tts?.voice === 'string' && o.tts.voice) voices[persona] ??= o.tts.voice;
-    }
-  }
-  return {defaults, voices};
+  return {defaults, voices: voicePicks(raw)};
 }
 
 export class VoiceModels {

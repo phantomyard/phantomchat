@@ -481,7 +481,9 @@ ipcMain.handle('desktop:decision-model:save', async(event, input: unknown) => {
   const result = await ensureDecisionModel().save(input);
   // The settings screen bypasses desktop:phantombot:call: a saved key rewrites
   // decision-model.json and the vaults, so the hand-over receipt must follow.
-  if(result.ok) scheduleHandover();
+  // Unconditional: save() can fail AFTER writing the file (personas could not
+  // be listed), and the receipt writer re-reads the files either way.
+  scheduleHandover();
   return result;
 });
 
@@ -521,7 +523,7 @@ ipcMain.handle('desktop:embeddings:save', async(event, input: unknown) => {
   if(!fromApp(event)) return {ok: false, error: 'not available to this page', state: null};
   const result = await ensureEmbeddings().save(input);
   // Same as the Decision Model save: re-encrypted embeddings.json, new vault digest.
-  if(result.ok) scheduleHandover();
+  scheduleHandover();
   return result;
 });
 

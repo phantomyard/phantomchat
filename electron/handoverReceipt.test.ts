@@ -313,8 +313,9 @@ describe('hand-over receipt wiring in main.ts', () => {
   it('rewrites the receipt after every settings-screen key change', () => {
     const main = readFileSync(join(__dirname, 'main.ts'), 'utf8');
     // Decision Model and Embeddings saves bypass desktop:phantombot:call.
-    expect(main).toMatch(/const result = await ensureDecisionModel\(\)\.save\(input\);\n[^]*?if\(result\.ok\) scheduleHandover\(\);/);
-    expect(main).toMatch(/const result = await ensureEmbeddings\(\)\.save\(input\);\n[^]*?if\(result\.ok\) scheduleHandover\(\);/);
+    // Unconditional: save() can fail AFTER writing the file (personas.list failed).
+    expect(main).toMatch(/const result = await ensureDecisionModel\(\)\.save\(input\);\n[^]*?scheduleHandover\(\);\n  return result;/);
+    expect(main).toMatch(/const result = await ensureEmbeddings\(\)\.save\(input\);\n[^]*?scheduleHandover\(\);\n  return result;/);
     // Voice save and Voice ID pick persist voice-models.enc.
     expect(main).toContain("if(result.ok && (method === 'save' || method === 'setContact')) scheduleHandover();");
     // Platform-model follow and adoption also rewrite keys.
