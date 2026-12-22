@@ -1495,6 +1495,9 @@ export class AppMessagesManager extends AppManager {
               peerId,
               msgs: new Set<number>([tempId])
             });
+            // The dialog may still have the failed message on top, and it is
+            // saved with the dialog: it would be back after a reload.
+            this.reloadConversation(peerId);
             message.promise?.reject(new Error('[PhantomChat.chat] P2P send failed — VMT returned no phantomchatMid'));
             return;
           }
@@ -6643,14 +6646,20 @@ export class AppMessagesManager extends AppManager {
     // so bubbles remove on the sender's DOM. See
     // docs/fuzz-reports/FIND-676d365a/README.md.
     if(isP2PPeer(peerId as any)) {
+      // No pts: this is our own local delete, there is no server order to keep.
+      // With VMT's counter the update was dropped as a "duplicate" whenever the
+      // counter was not ahead of the Worker's, and the deleted message came back
+      // on the next chat render. The peer goes along because the update has no
+      // field for it, and findPeerIdByMids only knows Telegram-range mids.
       return this.apiManager.invokeApi('messages.deleteMessages', {revoke, id: mids})
-      .then((affectedMessages) => {
+      .then(() => {
         this.apiUpdatesManager.processLocalUpdate({
           _: 'updateDeleteMessages',
           messages: mids,
-          pts: affectedMessages.pts,
-          pts_count: mids.length
-        });
+          pts: undefined,
+          pts_count: undefined,
+          phantomchatPeerId: peerId
+        } as Update.updateDeleteMessages);
       });
     }
 
@@ -8351,7 +8360,9 @@ export class AppMessagesManager extends AppManager {
   private onUpdateDeleteMessages = (update: Update.updateDeleteMessages | Update.updateDeleteChannelMessages) => {
     const channelId = (update as Update.updateDeleteChannelMessages).channel_id;
     const mids = (update as any as Update.updateDeleteChannelMessages).messages.map((id) => this.appMessagesIdsManager.generateMessageId(id, channelId));
-    const peerId: PeerId = channelId ? channelId.toPeerId(true) : this.findPeerIdByMids(mids);
+    const peerId: PeerId = channelId ?
+      channelId.toPeerId(true) :
+      (update as {phantomchatPeerId?: PeerId}).phantomchatPeerId ?? this.findPeerIdByMids(mids);
 
     if(!peerId) {
       return;

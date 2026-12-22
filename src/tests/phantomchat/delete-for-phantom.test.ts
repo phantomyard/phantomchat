@@ -1,6 +1,6 @@
 /**
- * "Also delete for <peer>" in a PhantomChat direct chat must reach VMT with
- * `revoke: true`, or the peer never gets the gift-wrapped delete-notification.
+ * "Also delete for <peer>" in a PhantomChat direct chat must reach the
+ * delete with `revoke: true`, or the peer never gets the gift-wrapped delete-notification.
  * Before this fix the P2P branch of PopupDeleteMessages called VMT with
  * `{id}` only, and a phantom (kind-0 bot) never even got the checkbox: a
  * delete stayed on this device and the phantom kept the message (for
@@ -21,7 +21,10 @@ const MIDS = [101, 102];
 
 const created: any[] = [];
 const handleMethod = vi.fn().mockResolvedValue(undefined);
-let isBot = true;
+const deleteMessages = vi.fn().mockResolvedValue(undefined);
+let isPhantom = true;
+// The Worker's flag for a P2P user is often lost, so it must not decide alone.
+let isBot = false;
 
 vi.mock('@components/popups', () => {
   class PopupElementMock {
@@ -44,6 +47,10 @@ vi.mock('@appManagers/utils/chats/hasRights', () => ({default: vi.fn(() => false
 vi.mock('@appManagers/utils/chats/getParticipantPeerId', () => ({default: vi.fn()}));
 vi.mock('@helpers/date', () => ({formatFullSentTime: vi.fn()}));
 vi.mock('@lib/phantomchat/virtual-mtproto-server', () => ({}));
+vi.mock('@lib/phantomchat/virtual-peers-db', () => ({getPubkey: vi.fn(async() => 'a'.repeat(64))}));
+vi.mock('@lib/phantomchat/contact-kind', () => ({
+  resolveContactKindForPeer: vi.fn(async(_pubkey: string, userIsBot: boolean) => ({kind: userIsBot || isPhantom ? 'phantom' : undefined}))
+}));
 vi.mock('@config/debug', () => ({MOUNT_CLASS_TO: {}, default: {MOUNT_CLASS_TO: {}}}));
 
 async function openPopup() {
@@ -54,7 +61,8 @@ async function openPopup() {
       isMegagroup: vi.fn(async() => false)
     },
     appMessagesManager: {
-      getMessageByPeer: vi.fn(async(): Promise<undefined> => undefined)
+      getMessageByPeer: vi.fn(async(): Promise<undefined> => undefined),
+      deleteMessages
     }
   };
   const {default: PopupDeleteMessages} = await import('@components/popups/deleteMessages');
@@ -67,19 +75,22 @@ async function openPopup() {
 async function clickDelete(options: any, checked: string[]) {
   const deleteButton = options.buttons.find((b: any) => b.langKey === 'Delete');
   deleteButton.callback({} as MouseEvent, new Set(checked));
-  await vi.waitFor(() => expect(handleMethod).toHaveBeenCalled());
-  return handleMethod.mock.calls[0];
+  await vi.waitFor(() => expect(deleteMessages).toHaveBeenCalled());
+  // VMT alone would leave the Worker's copy, and the bubble comes back.
+  expect(handleMethod).not.toHaveBeenCalled();
+  return deleteMessages.mock.calls[0];
 }
 
 describe('delete in a PhantomChat direct chat', () => {
   beforeEach(() => {
     created.length = 0;
     handleMethod.mockClear();
+    deleteMessages.mockClear();
     (window as any).__phantomchatMTProtoServer = {handleMethod};
   });
 
   it('offers "Also delete for <phantom>", checked by default', async() => {
-    isBot = true;
+    isPhantom = true;
     const options = await openPopup();
     expect(options.checkboxes).toHaveLength(1);
     expect(options.checkboxes[0].text).toBe('DeleteMessagesOptionAlso');
@@ -87,27 +98,32 @@ describe('delete in a PhantomChat direct chat', () => {
     expect(options.descriptionLangKey).not.toMatch(/Bot$/);
   });
 
-  it('sends revoke to VMT when the box is ticked', async() => {
+  it('uses the popup text for a phantom when the Worker does flag it as a bot', async() => {
+    isPhantom = true;
     isBot = true;
     const options = await openPopup();
-    const [method, params] = await clickDelete(options, ['DeleteMessagesOptionAlso']);
-    expect(method).toBe('messages.deleteMessages');
-    expect(params).toEqual({id: MIDS, revoke: true});
+    isBot = false;
+    expect(options.checkboxes[0].checked).toBe(true);
+    expect(options.descriptionLangKey).not.toMatch(/Bot$/);
+  });
+
+  it('sends revoke when the box is ticked', async() => {
+    isPhantom = true;
+    const options = await openPopup();
+    expect(await clickDelete(options, ['DeleteMessagesOptionAlso'])).toEqual([P2P_PEER, MIDS, true]);
   });
 
   it('stays local when the box is cleared', async() => {
-    isBot = true;
+    isPhantom = true;
     const options = await openPopup();
-    const [, params] = await clickDelete(options, []);
-    expect(params).toEqual({id: MIDS});
+    expect(await clickDelete(options, [])).toEqual([P2P_PEER, MIDS, false]);
   });
 
-  it('a person gets the same checkbox, unchecked by default, and revoke reaches VMT', async() => {
-    isBot = false;
+  it('a person gets the same checkbox, unchecked by default, and revoke goes along', async() => {
+    isPhantom = false;
     const options = await openPopup();
     expect(options.checkboxes).toHaveLength(1);
     expect(options.checkboxes[0].checked).toBeUndefined();
-    const [, params] = await clickDelete(options, ['DeleteMessagesOptionAlso']);
-    expect(params).toEqual({id: MIDS, revoke: true});
+    expect(await clickDelete(options, ['DeleteMessagesOptionAlso'])).toEqual([P2P_PEER, MIDS, true]);
   });
 });

@@ -27,6 +27,7 @@ const setMessageToStorageMock = vi.fn().mockResolvedValue(undefined);
 const appendLocalHistoryMessageMock = vi.fn().mockResolvedValue(undefined);
 
 const toastMock = vi.fn();
+const deleteMessagesMock = vi.fn().mockResolvedValue(undefined);
 const loadCachedPeerProfileMock = vi.fn().mockReturnValue(null);
 const apiProxyStub: any = {mirrors: {messages: {}, dialogs: {}, peers: {}}};
 
@@ -48,6 +49,7 @@ beforeAll(async() => {
       managers: {
         appMessagesManager: {
           setMessageToStorage: setMessageToStorageMock,
+          deleteMessages: deleteMessagesMock,
           appendLocalHistoryMessage: appendLocalHistoryMessageMock,
           invalidateHistoryCache: vi.fn().mockResolvedValue(undefined)
         }
@@ -235,13 +237,15 @@ describe('VMT sendMessage: /secret to a phantom', () => {
     expect(chatAPI.sendText).not.toHaveBeenCalled();
   });
 
-  it('tells the user when no relay took the secret', async() => {
+  it('tells the user when no relay took the secret, and removes the bubble', async() => {
     chatAPI.sendVaultSecret.mockResolvedValue(false);
-    await server.handleMethod('messages.sendMessage', {
+    const result = await server.handleMethod('messages.sendMessage', {
       peer: {user_id: PEER_ID},
       message: `/secret K ${SECRET}`,
       random_id: BigInt(5)
     });
+    expect(result.phantomchatMid).toBeUndefined();
+    expect(deleteMessagesMock).toHaveBeenCalledWith(PEER_ID, [MID], false);
     expect(toastMock).toHaveBeenCalledTimes(1);
     expect(toastMock.mock.calls[0][0]).toBe('Secret K was not sent. Check your connection and send it again.');
   });

@@ -17,6 +17,8 @@ import tsNow from '@helpers/tsNow';
 import PopupDeleteMegagroupMessages from '@components/popups/deleteMegagroupMessages';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import namedPromises from '@helpers/namedPromises';
+import {getPubkey} from '@lib/phantomchat/virtual-peers-db';
+import {resolveContactKindForPeer} from '@lib/phantomchat/contact-kind';
 
 export default class PopupDeleteMessages {
   constructor(
@@ -46,6 +48,11 @@ export default class PopupDeleteMessages {
     // A PhantomChat direct chat (person or phantom). Its delete runs in VMT,
     // which sends the gift-wrapped delete-notification when `revoke` is set.
     const isP2PDirect = Number(peerId) >= 1e15;
+    // Not `isBot`: the Worker's copy of a P2P user loses pFlags.bot
+    // (contact-kind.ts), so the cached kind-0 profile decides.
+    const isPhantom = isP2PDirect && await getPubkey(Number(peerId))
+    .then((pubkey) => resolveContactKindForPeer(pubkey, isBot))
+    .then(({kind}) => kind === 'phantom', () => isBot);
     if(isMegagroup && !messages.some((message) => message?.pFlags?.out)) {
       const participants = await managers.appProfileManager.getParticipants({
         id: peerId.toChatId(),
@@ -73,18 +80,21 @@ export default class PopupDeleteMessages {
     ) => {
       onConfirm?.();
 
-      // P2P delete: handle locally since Worker doesn't have the messages
+      // P2P delete: the rows are in the message-store, not on a server
       const peerIdNum = Number(peerId);
       if(peerIdNum >= 1e15 || peerIdNum <= -2e15) {
         // Delete from message-store and mirrors
         import('@lib/phantomchat/virtual-mtproto-server').then(async() => {
           const server = (window as any).__phantomchatMTProtoServer;
-          if(server) {
-            // "Also delete for <peer>" (or a forced revoke) must reach VMT, or
-            // the peer never learns of the delete. Groups have no delete
-            // protocol yet, so a group delete stays on this device.
-            const needRevoke = isP2PDirect && (!!checked?.size || !!revoke);
-            await server.handleMethod('messages.deleteMessages', needRevoke ? {id: mids, revoke: true} : {id: mids});
+          if(isP2PDirect) {
+            // Through the Worker, which calls VMT and then drops its own copy:
+            // with VMT alone the bubble comes back on the next chat render.
+            // "Also delete for <peer>" must go along, or the peer never learns
+            // of the delete.
+            await managers.appMessagesManager.deleteMessages(peerId, mids, !!checked?.size || !!revoke);
+          } else if(server) {
+            // Groups have no delete protocol yet: this device only.
+            await server.handleMethod('messages.deleteMessages', {id: mids});
           }
           // Remove from mirrors
           const {MOUNT_CLASS_TO} = await import('@config/debug');
@@ -160,7 +170,7 @@ export default class PopupDeleteMessages {
           textArgs: [peerTitleElement],
           // To a phantom, delete for both by default: a deleted message (a
           // pasted token) should leave the phantom's memory too.
-          ...(isBot && isP2PDirect ? {checked: true} : {})
+          ...(isPhantom ? {checked: true} : {})
         });
       } else {
         description = isSingleMessage ? 'AreYouSureDeleteSingleMessageOnlyMe' : 'AreYouSureDeleteFewMessagesOnlyMe';

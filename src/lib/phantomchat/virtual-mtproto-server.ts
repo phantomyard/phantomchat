@@ -2223,10 +2223,15 @@ export class PhantomChatMTProtoServer {
       }
       if(sendAsSecret) {
         const sent = await this.chatAPI.sendVaultSecret(secret.name, secret.value, {messageId, twebPeerId, timestampSec: now, msSlot});
-        // Not queued for later (the queue is on disk), so say it now.
+        // Not queued for later (the queue is on disk): say so, and take the
+        // bubble away again. No mid in the reply = the Worker drops its copy.
         if(!sent) {
-          const {toast} = await import('@components/toast');
+          const [{toast}, {default: rootScope}] = await Promise.all([import('@components/toast'), import('@lib/rootScope')]);
           toast(vaultSecretNotSentText(secret.name));
+          // Awaited: the Worker re-reads the dialog when it gets the empty reply.
+          await rootScope.managers.appMessagesManager.deleteMessages(twebPeerId as any, [mid], false)
+          .catch((err: any) => console.warn(LOG_PREFIX, 'unsent secret: bubble cleanup failed:', err?.message ?? err));
+          return emptyUpdates;
         }
       } else {
         await this.chatAPI.sendText(text, {messageId, twebPeerId, timestampSec: now, msSlot, replyTo});

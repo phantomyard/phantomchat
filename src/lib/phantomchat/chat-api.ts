@@ -1244,7 +1244,10 @@ export class ChatAPI {
       // copy that did land silently dedups against the relay one.
       if(opts?.noOfflineQueue) {
         this.log.warn('[ChatAPI] send failed and this payload may not be queued:', messageId);
-        this.updateMessageStatus(messageId, 'failed');
+        // In memory only: updateMessageStatus would write the row again in the
+        // background, after the caller has deleted it.
+        const msg = this.history.find((m) => m.id === messageId);
+        if(msg) msg.status = 'failed';
       } else {
         await this.queueMessage(messageId, wirePayload, directRumor);
       }
