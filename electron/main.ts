@@ -406,7 +406,9 @@ ipcMain.handle('desktop:phantombot:call', async(event, method: unknown, params: 
     // never fails creation.
     try { await ensureVoiceModels().applyNewPersona(String(request.params.persona)); } catch{/* A broken voice store is not this persona's failure. */}
   }
-  if(result.ok && HANDOVER_TRIGGERS.has(request.method)) scheduleHandover();
+  // Unconditional: a key change can land before the call reports a failure,
+  // and the receipt writer re-reads the files (a no-op rewrite costs nothing).
+  if(HANDOVER_TRIGGERS.has(request.method)) scheduleHandover();
   // PhantomOps contacts inherit their server's models (electron/platformModels.ts).
   if(result.ok && brain) {
     // Best-effort and self-logging: detached so the Save returns at once.
@@ -573,7 +575,9 @@ ipcMain.handle('desktop:voice-models', async(event, method: unknown, params: unk
   try {
     const result = await ensureVoiceModels().handle(method, params);
     // Save / Voice ID pick rewrite voice-models.enc with fresh ciphertext.
-    if(result.ok && (method === 'save' || method === 'setContact')) scheduleHandover();
+    // Unconditional: save() can fail AFTER rewriting voice-models.enc (e.g.
+    // personas could not be listed); the receipt writer re-reads the file.
+    if(method === 'save' || method === 'setContact') scheduleHandover();
     return result;
   }
   catch {return {ok: false, error: {code: 'unavailable', message: 'Encrypted voice settings are unavailable'}};}
