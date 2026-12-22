@@ -1464,12 +1464,12 @@
     },
     "electron/handoverReceipt.ts": {
       "stable": "absent",
-      "preview": "e321a38d7052968254aa55e20754ed34f9d117f8d0ae2e2c1528e953b830d8c2",
-      "reason": "New: Electron-main hand-over receipt writer for the single-binary migration. Reads the existing decision-model/embeddings/voice credential files (unchanged format) and writes a NEW userData/phantomyard-handover.json (version 1, digests only). Desktop shell only, never part of the web bundle; no browser storage, schema or wire change. Requires independent exact-head compatibility review. Review fixes: empty recipients fail; keyless voice-models.enc dropped."
+      "preview": "7245da47523dd248501af76dbe0d7c46e4ed5843f47a83594cee3990e4a4176d",
+      "reason": "New: Electron-main hand-over receipt writer for the single-binary migration. Reads the existing decision-model/embeddings/voice credential files (unchanged format) and writes a NEW userData/phantomyard-handover.json (version 1, digests only). Desktop shell only, never part of the web bundle; no browser storage, schema or wire change. Requires independent exact-head compatibility review. Review fixes: empty recipients fail; a keyless voice-models.enc is left in place and recorded in the receipt's optional keyless list (source + exact encrypted digest) for the Rust verifier; legacy overrides[*].tts.voice picks count like VoiceModels.load(); settings-screen saves and platform follow/adoption schedule the rewrite."
     },
     "electron/handoverReceipt.test.ts": {
       "stable": "absent",
-      "preview": "600d9f598b35ac7d004ea961039ed0902ecfb572ce9e924a706644e65ceca60d",
+      "preview": "f1ccd87c75fbcdc552237d5d10784f5f61dcd8e2c37a27b8ba7e5cf90f269e03",
       "reason": "New tests for the Electron-main hand-over receipt writer (digest rows, rewrite on change, no secrets in the file). Test-only file, never shipped in the app bundle."
     }
   }
