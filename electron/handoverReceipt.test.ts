@@ -316,8 +316,13 @@ describe('hand-over receipt wiring in main.ts', () => {
     // Unconditional: save() can fail AFTER writing the file (personas.list failed).
     expect(main).toMatch(/const result = await ensureDecisionModel\(\)\.save\(input\);\n[^]*?scheduleHandover\(\);\n  return result;/);
     expect(main).toMatch(/const result = await ensureEmbeddings\(\)\.save\(input\);\n[^]*?scheduleHandover\(\);\n  return result;/);
-    // Voice save and Voice ID pick persist voice-models.enc.
-    expect(main).toContain("if(result.ok && (method === 'save' || method === 'setContact')) scheduleHandover();");
+    // Voice save and Voice ID pick persist voice-models.enc; unconditional
+    // because save() can fail after rewriting the file.
+    expect(main).toContain("if(method === 'save' || method === 'setContact') scheduleHandover();");
+    expect(main).not.toContain("result.ok && (method === 'save'");
+    // Persona key/persona calls may land before a late failure too.
+    expect(main).toContain('if(HANDOVER_TRIGGERS.has(request.method)) scheduleHandover();');
+    expect(main).not.toContain('result.ok && HANDOVER_TRIGGERS');
     // Platform-model follow and adoption also rewrite keys.
     expect(main).toContain('if(touched) scheduleHandover();');
     expect(main).toContain(').then(() => scheduleHandover()), 45_000)');
