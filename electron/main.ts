@@ -47,6 +47,7 @@ import {allowOnLocalPersona, findPhantombot, listLocalPersonas, phantombotCandid
 import {LocalToolsHost, type ToolResult} from './localTools/host';
 import {DecisionModelSettings, inheritOnCreate, type KeyCipher} from './decisionModel';
 import {EmbeddingsSettings} from './embeddings';
+import {writeHandoverReceipt} from './handoverReceipt';
 import {
   resolvePermissionRequest,
   isPermissionCheckAllowed,
@@ -405,18 +406,26 @@ ipcMain.handle('desktop:phantombot:call', async(event, method: unknown, params: 
     // never fails creation.
     try { await ensureVoiceModels().applyNewPersona(String(request.params.persona)); } catch{/* A broken voice store is not this persona's failure. */}
   }
+  if(result.ok && HANDOVER_TRIGGERS.has(request.method)) scheduleHandover();
   // PhantomOps contacts inherit their server's models (electron/platformModels.ts).
   if(result.ok && brain) {
     // Best-effort and self-logging: detached so the Save returns at once.
+    let touched = false;
     void followBrainChange(platformCall, brain.persona, brainBefore, brain.provider, {
       reapplyAppWide: async(persona) => {
+        touched = true;
         await ensureDecisionModel().applyTo(persona);
         await ensureEmbeddings().applyTo(persona);
       },
       resetVoice: async(persona) => {
+        // Marks touched even on a broken store: reset can drop a Voice ID entry.
+        touched = true;
         try { await ensureVoiceModels().resetPersona(persona); } catch{/* A broken voice store is not this persona's failure. */}
       },
       log: (line) => console.log('[platform-models]', line)
+    }).then(() => {
+      // Re-applied or reset keys rewrite the key files: the receipt must follow.
+      if(touched) scheduleHandover();
     });
   }
   return result;
@@ -469,7 +478,13 @@ ipcMain.handle('desktop:decision-model:check', async(event, provider: unknown, a
 });
 ipcMain.handle('desktop:decision-model:save', async(event, input: unknown) => {
   if(!fromApp(event)) return {ok: false, error: 'not available to this page', state: null};
-  return ensureDecisionModel().save(input);
+  const result = await ensureDecisionModel().save(input);
+  // The settings screen bypasses desktop:phantombot:call: a saved key rewrites
+  // decision-model.json and the vaults, so the hand-over receipt must follow.
+  // Unconditional: save() can fail AFTER writing the file (personas could not
+  // be listed), and the receipt writer re-reads the files either way.
+  scheduleHandover();
+  return result;
 });
 
 // Embeddings (Settings > Specialized Models): one provider for every engine
@@ -506,7 +521,10 @@ ipcMain.handle('desktop:embeddings:check', async(event, input: unknown) => {
 });
 ipcMain.handle('desktop:embeddings:save', async(event, input: unknown) => {
   if(!fromApp(event)) return {ok: false, error: 'not available to this page', state: null};
-  return ensureEmbeddings().save(input);
+  const result = await ensureEmbeddings().save(input);
+  // Same as the Decision Model save: re-encrypted embeddings.json, new vault digest.
+  scheduleHandover();
+  return result;
 });
 
 let voiceModels: VoiceModels | undefined;
@@ -514,10 +532,31 @@ function ensureVoiceModels(): VoiceModels {
   return voiceModels ??= new VoiceModels(join(app.getPath('userData'), 'voice-models.enc'), decisionModelCipher,
     (method, params) => ensurePhantombot().call(method as PhantombotMethod, params ?? {}));
 }
+// The single-binary migration's hand-over receipt (phantombot #861 S-last c):
+// the safeStorage keys are handed to the persona vaults and the proof is
+// written to `userData/phantomyard-handover.json`. Rewritten (debounced) on
+// boot and after any key or persona change, so it always covers every key
+// original in the profile and names only personas that still exist.
+const HANDOVER_TRIGGERS = new Set(['persona.configure', 'persona.secrets.set', 'persona.secrets.delete', 'personas.create', 'personas.delete']);
+let handoverTimer: NodeJS.Timeout | undefined;
+function scheduleHandover(): void {
+  if(handoverTimer) clearTimeout(handoverTimer);
+  handoverTimer = setTimeout(() => {
+    handoverTimer = undefined;
+    void writeHandoverReceipt({
+      profileDir: app.getPath('userData'),
+      call: (method, params) => ensurePhantombot().call(method as PhantombotMethod, params),
+      cipher: decisionModelCipher,
+      log: (line) => console.log('[handover]', line)
+    }).catch((err) => console.log('[handover] failed', err instanceof Error ? err.message : err));
+  }, 2_000);
+  handoverTimer.unref?.();
+}
 // Contacts already on PhantomOps move onto their server's models once, without a re-save.
 // Same gate as the boot path: no engine root means no personas, so never start the host for it.
 app.whenReady().then(() => {
   if(!existsSync(join(app.getPath('userData'), 'phantombot'))) return;
+  scheduleHandover();
   setTimeout(() => void adoptPlatformContacts(
     (method, params) => ensurePhantombot().call(method as PhantombotMethod, params),
     adoptedFile(join(app.getPath('userData'), 'platform-models-adopted.json')),
@@ -525,13 +564,18 @@ app.whenReady().then(() => {
       adoptVoice: (persona, voices) => ensureVoiceModels().adoptPlatformVoice(persona, voices),
       log: (line) => console.log('[platform-models]', line)
     }
-  ), 45_000).unref?.();
+  ).then(() => scheduleHandover()), 45_000).unref?.();
 });
 ipcMain.handle('desktop:voice-models', async(event, method: unknown, params: unknown) => {
   if(!isAllowedCaller(event.senderFrame?.url, event.senderFrame === event.sender.mainFrame, isDev ? DEV_URL : undefined)) {
     return {ok: false, error: {code: 'forbidden', message: 'not available to this page'}};
   }
-  try { return await ensureVoiceModels().handle(method, params); }
+  try {
+    const result = await ensureVoiceModels().handle(method, params);
+    // Save / Voice ID pick rewrite voice-models.enc with fresh ciphertext.
+    if(result.ok && (method === 'save' || method === 'setContact')) scheduleHandover();
+    return result;
+  }
   catch {return {ok: false, error: {code: 'unavailable', message: 'Encrypted voice settings are unavailable'}};}
 });
 
