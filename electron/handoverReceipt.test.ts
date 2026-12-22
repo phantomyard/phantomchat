@@ -239,18 +239,41 @@ describe('writeHandoverReceipt — voice-models.enc', () => {
     expect(receipt.keys).toEqual([]);
   });
 
-  it('drops a voice file that holds no key in either direction', async() => {
-    const {profileDir, bridge, cipher, log} = setup();
+  it('records a keyless voice file as keyless and leaves it in place', async() => {
+    const {profileDir, bridge, cipher} = setup();
     // A disabled direction with the key cleared: persist() still wrote the file.
     writeVoice(profileDir, cipher, {ttsKey: '', sttKey: '', voices: {aria: 'alloy'}});
-    const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher, log});
-    // The Rust verifier counts ANY existing voice-models.enc as an encrypted
-    // original, so a keyless file must not stay behind to refuse the migration.
+    const file = readFileSync(join(profileDir, VOICE_MODELS_FILE));
+    const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher});
     expect(receipt.complete).toBe(true);
     expect(receipt.keys).toEqual([]);
     expect(bridge.secrets).toEqual([]);
-    expect(() => readFileSync(join(profileDir, VOICE_MODELS_FILE))).toThrow();
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('holds no key'));
+    // The settings file is never deleted (the app still reads its picks); its
+    // exact encrypted digest is recorded as keyless so the Rust verifier does
+    // not demand a key row for it.
+    expect(readFileSync(join(profileDir, VOICE_MODELS_FILE))).toEqual(file);
+    expect(receipt.keyless).toEqual([{source: VOICE_MODELS_FILE, encrypted_sha256: sha256(file)}]);
+    expect(readReceipt(profileDir).keyless).toEqual(receipt.keyless);
+  });
+
+  it('reads a legacy overrides[persona].tts.voice pick the way VoiceModels.load() does', async() => {
+    const bridge = fakeBridge({personas: ['aria', 'bob']});
+    const {profileDir, cipher} = setup({bridge});
+    // Pre-#468 layout: picks live in per-contact overrides, there is no voices map.
+    const json = {
+      defaults: {
+        tts: {enabled: true, provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'tts-a', apiKey: 'sk-tts', models: [], voices: []},
+        stt: {enabled: true, provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'stt-a', apiKey: 'sk-stt', models: [], voices: []}
+      },
+      overrides: {aria: {tts: {voice: 'alloy'}}, bob: {tts: {voice: ''}}, 'remote:npub1x': {tts: {voice: 'nova'}}}
+    };
+    writeFileSync(join(profileDir, VOICE_MODELS_FILE), cipher.encrypt(JSON.stringify(json)));
+    const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher});
+    expect(receipt.complete).toBe(true);
+    expect(receipt.keys.map((k) => `${k.persona}:${k.name}`)).toEqual([
+      `aria:${VOICE_SECRETS.tts}`, `aria:${VOICE_SECRETS.stt}`
+    ]);
+    expect(bridge.secrets.map((s) => s.persona)).toEqual(['aria', 'aria']);
   });
 });
 

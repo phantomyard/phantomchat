@@ -22,12 +22,15 @@
  * Anything that fails (no cipher, a ciphertext that will not decrypt, a
  * persona that refused, a voice key no contact can hold) lands in `error` and
  * sets `complete: false` — the migration then leaves the profile alone and
- * names the keys the user has to enter again.
+ * names the keys the user has to enter again. A file that holds no key to hand
+ * over (a keyless `voice-models.enc`, which still carries the provider and
+ * model picks) is never deleted: it is recorded in `keyless` with its exact
+ * encrypted digest so the Rust verifier does not ask for a key row for it.
  *
  * No Electron import, so vitest drives it with a fake bridge and cipher.
  */
 import {createHash} from 'node:crypto';
-import {mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {BridgeCall, KeyCipher} from './decisionModel';
 import {platformPersonas} from './platformModels';
@@ -66,6 +69,16 @@ export interface HandoverReceipt {
   /** Present when complete is false: what stopped the hand-over. */
   error?: string;
   keys: HandoverKey[];
+  /** Encrypted originals that hold no key to hand over, proven by their exact digest. */
+  keyless?: KeylessOriginal[];
+}
+
+/** One encrypted original that carries no key (e.g. a voice file with no apiKey). */
+export interface KeylessOriginal {
+  /** File name inside the profile (`voice-models.enc`). */
+  source: string;
+  /** SHA-256 of the encrypted original bytes, lower-case hex. */
+  encrypted_sha256: string;
 }
 
 export interface HandoverOptions {
@@ -134,6 +147,7 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
   const {profileDir, call, cipher, log} = opts;
   const failures: string[] = [];
   const handed: HandoverKey[] = [];
+  const keyless: KeylessOriginal[] = [];
 
   let names: string[] = [];
   const listed = await call('personas.list', {}).catch(() => ({ok: false as const, error: {code: 'failed', message: 'personas.list failed'}}));
@@ -233,19 +247,25 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
       };
       if(!voiceKey('tts') && !voiceKey('stt')) {
         // The file holds no key in either direction (a disabled direction with
-        // the key cleared). The verifier counts ANY existing voice-models.enc as
-        // an encrypted original, so an empty-of-secrets file would keep the
-        // migration NotProven forever: drop it — the profile is removed by the
-        // migration anyway and there is nothing in it to re-enter.
-        try {
-          unlinkSync(voicePath);
-          log?.(`handover: removed ${VOICE_MODELS_FILE}, it holds no key`);
-        } catch(err) {
-          failures.push(`${VOICE_MODELS_FILE} holds no key but could not be removed: ${err instanceof Error ? err.message : String(err)}`);
+        // the key cleared) — but it still carries the provider/model picks and
+        // the voice choices the app reads, so it is left in place and never
+        // deleted. Record its exact encrypted digest as keyless: the Rust
+        // verifier counts any existing voice-models.enc as an encrypted
+        // original, and this proves there is no key in it to hand over.
+        keyless.push({source: VOICE_MODELS_FILE, encrypted_sha256});
+      }
+      // Only a contact with a Voice ID picked carries the voice keys. The
+      // picker's loader (voiceModels.ts load()) also carries a legacy
+      // per-contact `overrides[persona].tts.voice` pick over when `voices` has
+      // no entry (skipping `remote:` ones), so the recipients follow the same
+      // rule or a pre-#468 profile fails as "no contact has a Voice ID".
+      const picks: Record<string, unknown> = parsed.voices && typeof parsed.voices === 'object' && !Array.isArray(parsed.voices)
+        ? {...parsed.voices as Record<string, unknown>} : {};
+      if(parsed.overrides && typeof parsed.overrides === 'object' && !Array.isArray(parsed.overrides)) {
+        for(const [persona, o] of Object.entries(parsed.overrides as Record<string, any>)) {
+          if(!persona.startsWith('remote:') && typeof o?.tts?.voice === 'string' && o.tts.voice) picks[persona] ??= o.tts.voice;
         }
       }
-      // Only a contact with a Voice ID picked carries the voice keys.
-      const picks = parsed.voices && typeof parsed.voices === 'object' && !Array.isArray(parsed.voices) ? parsed.voices as Record<string, unknown> : {};
       const recipients = personas.filter((p) => Object.hasOwn(picks, p));
       for(const direction of ['tts', 'stt'] as const) {
         const apiKey = voiceKey(direction);
@@ -268,7 +288,8 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
     version: HANDOVER_VERSION,
     complete,
     ...(complete ? {} : {error: failures.join('; ')}),
-    keys: [...seen.values()]
+    keys: [...seen.values()],
+    ...(keyless.length ? {keyless} : {})
   };
   writeReceipt(profileDir, receipt);
   log?.(`handover: ${complete ? 'complete' : 'incomplete'}, ${receipt.keys.length} key(s)${complete ? '' : `: ${receipt.error}`}`);
