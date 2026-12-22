@@ -3,7 +3,7 @@
  *
  * The user types `/secret NAME value` in a direct chat. The Worker's sendText
  * takes it off BEFORE Markdown parsing (so `_` or `*` in a token survive),
- * keeps only the placeholder `[secret NAME sent to the vault]` as the message
+ * keeps only the placeholder `[secret NAME for the vault]` as the message
  * text, and passes the pair to VMT as the `phantomchat_vault_secret` param.
  * VirtualMTProtoServer.sendMessage then sends a `vault-secret` envelope, and
  * this device stores and shows only the placeholder. The value never lands in
@@ -13,7 +13,7 @@
  *   {id, from, to, type: 'vault-secret', content: '{"name":"NAME","value":"…"}', timestamp}
  *
  * Phantombot stores the value in the persona vault and replies with the name
- * only (phantombot invariant 95). An older phantombot drops the envelope, so
+ * only (phantombot invariant 98). An older phantombot drops the envelope, so
  * the secret never becomes a turn there either.
  *
  * No self copy: the send publishes the recipient gift-wrap only
@@ -48,10 +48,22 @@ export function readVaultSecretParam(param: unknown): {name: string; value: stri
   return {name, value};
 }
 
-/** What the bubble and the message store hold instead of the value. */
+function safeName(name: string): string {
+  return String(name ?? '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 64) || 'value';
+}
+
+/**
+ * What the bubble and the message store hold instead of the value. It paints
+ * before the publish, so it must not claim the phantom has the secret: the
+ * phantom's own "Saved NAME" reply says that.
+ */
 export function vaultSecretPlaceholder(name: string): string {
-  const safe = String(name ?? '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 64) || 'value';
-  return `[secret ${safe} sent to the vault]`;
+  return `[secret ${safeName(name)} for the vault]`;
+}
+
+/** Shown when no relay took the secret. It is not queued, so the user must send it again. */
+export function vaultSecretNotSentText(name: string): string {
+  return `Secret ${safeName(name)} was not sent. Check your connection and send it again.`;
 }
 
 /** The envelope `content` for a secret. */

@@ -574,7 +574,8 @@ describe('ChatAPI', () => {
       mockPool.simulateConnect();
       await chatApi.connect(PEER_ID);
 
-      await chatApi.sendVaultSecret('GITHUB_TOKEN', VALUE, {messageId: 'chat-secret-1', twebPeerId: 777, timestampSec: 1000});
+      const sent = await chatApi.sendVaultSecret('GITHUB_TOKEN', VALUE, {messageId: 'chat-secret-1', twebPeerId: 777, timestampSec: 1000});
+      expect(sent).toBe(true);
 
       expect(mockPool.publishCalls).toHaveLength(1);
       const wire = JSON.parse(mockPool.publishCalls[0].plaintext);
@@ -584,12 +585,12 @@ describe('ChatAPI', () => {
       expect(mockPool.publishCalls[0].opts).toEqual({selfCopy: false});
 
       const history = chatApi.getHistory();
-      expect(history[0].content).toBe('[secret GITHUB_TOKEN sent to the vault]');
+      expect(history[0].content).toBe('[secret GITHUB_TOKEN for the vault]');
       const saved = messageStoreMocks.saveMessage.mock.calls.map((c) => c[0]);
       expect(saved.length).toBeGreaterThan(0);
       expect(JSON.stringify(saved)).not.toContain(VALUE);
       expect(saved[0].type).toBe('text');
-      expect(saved[0].content).toBe('[secret GITHUB_TOKEN sent to the vault]');
+      expect(saved[0].content).toBe('[secret GITHUB_TOKEN for the vault]');
       delete (bridgeMocks as any).mapEventIdToMid;
     });
 
@@ -598,7 +599,8 @@ describe('ChatAPI', () => {
       await chatApi.connect(PEER_ID);
       mockPool.simulateDisconnect();
 
-      await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-2'});
+      const sent = await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-2'});
+      expect(sent).toBe(false);
 
       expect(mockQueue.queueCallCount).toBe(0);
       expect(JSON.stringify(mockQueue.queuedMessages)).not.toContain(VALUE);
@@ -619,7 +621,8 @@ describe('ChatAPI', () => {
       mockPool.publishResult = {successes: [], failures: [{url: 'wss://relay.test', error: 'fail'}]};
       await chatApi.connect(PEER_ID);
 
-      await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-3'});
+      const sent = await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-3'});
+      expect(sent).toBe(false);
 
       expect(mockQueue.queueCallCount).toBe(0);
     });

@@ -811,16 +811,17 @@ export class ChatAPI {
    * Send a secret to the active peer's vault (vault-secret.ts). The wire
    * carries a `vault-secret` envelope; this device stores and shows only the
    * placeholder. The value is never written to the message store, the
-   * in-memory history or the offline queue: when no relay takes it, the send
-   * fails and the user sends it again.
+   * in-memory history or the offline queue: when no relay takes it, this
+   * returns false and the caller tells the user to send it again.
    */
-  async sendVaultSecret(name: string, value: string, opts: {messageId?: string; twebPeerId?: number; timestampSec?: number; msSlot?: number}): Promise<string> {
-    return this.sendMessage('vault-secret', vaultSecretContent(name, value), {
+  async sendVaultSecret(name: string, value: string, opts: {messageId?: string; twebPeerId?: number; timestampSec?: number; msSlot?: number}): Promise<boolean> {
+    const messageId = await this.sendMessage('vault-secret', vaultSecretContent(name, value), {
       ...opts,
       storedContent: vaultSecretPlaceholder(name),
       noOfflineQueue: true,
       noSelfCopy: true
     });
+    return this.history.find((m) => m.id === messageId)?.status !== 'failed';
   }
 
   /**

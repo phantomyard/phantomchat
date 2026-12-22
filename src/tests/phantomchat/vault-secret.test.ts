@@ -1,6 +1,6 @@
 /**
  * `/secret NAME value` to a phantom goes to its vault, not into the chat
- * (src/lib/phantomchat/vault-secret.ts, phantombot invariant 95):
+ * (src/lib/phantomchat/vault-secret.ts, phantombot invariant 98):
  *   - the parsers and the placeholder;
  *   - every device that reads a `vault-secret` envelope keeps the placeholder;
  *   - VMT sends the envelope via ChatAPI.sendVaultSecret, paints and returns
@@ -26,6 +26,7 @@ const dispatchEventSingleSpy = vi.fn();
 const setMessageToStorageMock = vi.fn().mockResolvedValue(undefined);
 const appendLocalHistoryMessageMock = vi.fn().mockResolvedValue(undefined);
 
+const toastMock = vi.fn();
 const loadCachedPeerProfileMock = vi.fn().mockReturnValue(null);
 const apiProxyStub: any = {mirrors: {messages: {}, dialogs: {}, peers: {}}};
 
@@ -93,6 +94,8 @@ beforeAll(async() => {
     clearPeerProfileCache: vi.fn()
   }));
 
+  vi.doMock('@components/toast', () => ({toast: toastMock}));
+
   vi.doMock('@lib/phantomchat/group-store', () => ({
     getGroupStore: () => ({getAll: vi.fn().mockResolvedValue([])})
   }));
@@ -155,8 +158,8 @@ describe('vault-secret helpers', () => {
   });
 
   it('builds a placeholder that never carries the value', () => {
-    expect(vaultSecretPlaceholder('GITHUB_TOKEN')).toBe('[secret GITHUB_TOKEN sent to the vault]');
-    expect(vaultSecretPlaceholder('<b>x</b>')).toBe('[secret bxb sent to the vault]');
+    expect(vaultSecretPlaceholder('GITHUB_TOKEN')).toBe('[secret GITHUB_TOKEN for the vault]');
+    expect(vaultSecretPlaceholder('<b>x</b>')).toBe('[secret bxb for the vault]');
   });
 
   it('reads the Worker param only when it is well formed', () => {
@@ -168,9 +171,9 @@ describe('vault-secret helpers', () => {
 
   it('maps a vault-secret envelope to its placeholder on every receive path', () => {
     const wire = JSON.stringify({id: 'chat-1', type: 'vault-secret', content: vaultSecretContent('K', SECRET), timestamp: 1});
-    expect(vaultSecretPlaceholderForWire(wire)).toBe('[secret K sent to the vault]');
+    expect(vaultSecretPlaceholderForWire(wire)).toBe('[secret K for the vault]');
     const parsed = parseMessageContent(wire);
-    expect(parsed).toEqual({id: 'chat-1', content: '[secret K sent to the vault]', type: 'text'});
+    expect(parsed).toEqual({id: 'chat-1', content: '[secret K for the vault]', type: 'text'});
     expect(JSON.stringify(parsed)).not.toContain(SECRET);
     expect(vaultSecretPlaceholderForWire('hello')).toBeNull();
     expect(vaultSecretPlaceholderForWire(JSON.stringify({type: 'text', content: 'vault-secret'}))).toBeNull();
@@ -183,6 +186,7 @@ describe('VMT sendMessage: /secret to a phantom', () => {
 
   beforeEach(() => {
     dispatchEventSpy.mockClear();
+    toastMock.mockClear();
     dispatchEventSingleSpy.mockClear();
     loadCachedPeerProfileMock.mockReset();
     loadCachedPeerProfileMock.mockReturnValue(null);
@@ -194,7 +198,7 @@ describe('VMT sendMessage: /secret to a phantom', () => {
       connect: vi.fn().mockResolvedValue(undefined),
       allocateMessageId: vi.fn().mockReturnValue('event-secret-1'),
       sendText: vi.fn().mockResolvedValue('event-secret-1'),
-      sendVaultSecret: vi.fn().mockResolvedValue('event-secret-1')
+      sendVaultSecret: vi.fn().mockResolvedValue(true)
     };
     server.setChatAPI(chatAPI);
   });
@@ -208,13 +212,14 @@ describe('VMT sendMessage: /secret to a phantom', () => {
     loadCachedPeerProfileMock.mockReturnValue({created_at: 1, profile: {bot: true}});
     const result = await server.handleMethod('messages.sendMessage', {
       peer: {user_id: PEER_ID},
-      message: '[secret GITHUB_TOKEN sent to the vault]',
+      message: '[secret GITHUB_TOKEN for the vault]',
       phantomchat_vault_secret: {name: 'GITHUB_TOKEN', value: SECRET},
       random_id: BigInt(1)
     });
     expect(chatAPI.sendVaultSecret).toHaveBeenCalledWith('GITHUB_TOKEN', SECRET, expect.objectContaining({messageId: 'event-secret-1'}));
     expect(chatAPI.sendText).not.toHaveBeenCalled();
-    expect(result.phantomchatText).toBe('[secret GITHUB_TOKEN sent to the vault]');
+    expect(toastMock).not.toHaveBeenCalled();
+    expect(result.phantomchatText).toBe('[secret GITHUB_TOKEN for the vault]');
     const painted = await waitFor(() => paintedTexts().length ? paintedTexts() : undefined);
     expect(painted.join('\n')).not.toContain(SECRET);
     expect(JSON.stringify(apiProxyStub.mirrors.messages)).not.toContain(SECRET);
@@ -230,11 +235,22 @@ describe('VMT sendMessage: /secret to a phantom', () => {
     expect(chatAPI.sendText).not.toHaveBeenCalled();
   });
 
+  it('tells the user when no relay took the secret', async() => {
+    chatAPI.sendVaultSecret.mockResolvedValue(false);
+    await server.handleMethod('messages.sendMessage', {
+      peer: {user_id: PEER_ID},
+      message: `/secret K ${SECRET}`,
+      random_id: BigInt(5)
+    });
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock.mock.calls[0][0]).toBe('Secret K was not sent. Check your connection and send it again.');
+  });
+
   it('sends plain text to a known person', async() => {
     loadCachedPeerProfileMock.mockReturnValue({created_at: 1, profile: {name: 'Ann'}});
     const result = await server.handleMethod('messages.sendMessage', {
       peer: {user_id: PEER_ID},
-      message: '[secret K sent to the vault]',
+      message: '[secret K for the vault]',
       phantomchat_vault_secret: {name: 'K', value: SECRET},
       random_id: BigInt(3)
     });

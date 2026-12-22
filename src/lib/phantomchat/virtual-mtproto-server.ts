@@ -13,7 +13,7 @@ import {PhantomChatPeerMapper} from './phantomchat-peer-mapper';
 import {getMessageStore} from './message-store';
 import type {StoredMessage} from './message-store';
 import {loadCachedPeerProfile, refreshPeerProfileFromRelays} from './peer-profile-cache';
-import {parseSecretCommand, readVaultSecretParam, vaultSecretPlaceholder} from './vault-secret';
+import {parseSecretCommand, readVaultSecretParam, vaultSecretNotSentText, vaultSecretPlaceholder} from './vault-secret';
 import type {NostrBotCommand} from './nostr-profile';
 import {buildPhantomChatMedia, healStoredFileRow, storedRowMedia, waveformToBase64} from './phantomchat-media-shape';
 import type {HealedFileRow, PhantomChatFileMetadata} from './phantomchat-media-shape';
@@ -2222,7 +2222,12 @@ export class PhantomChatMTProtoServer {
         await this.chatAPI.connect(peerPubkey);
       }
       if(sendAsSecret) {
-        await this.chatAPI.sendVaultSecret(secret.name, secret.value, {messageId, twebPeerId, timestampSec: now, msSlot});
+        const sent = await this.chatAPI.sendVaultSecret(secret.name, secret.value, {messageId, twebPeerId, timestampSec: now, msSlot});
+        // Not queued for later (the queue is on disk), so say it now.
+        if(!sent) {
+          const {toast} = await import('@components/toast');
+          toast(vaultSecretNotSentText(secret.name));
+        }
       } else {
         await this.chatAPI.sendText(text, {messageId, twebPeerId, timestampSec: now, msSlot, replyTo});
       }
