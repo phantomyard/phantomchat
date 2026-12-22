@@ -27,7 +27,7 @@
  * No Electron import, so vitest drives it with a fake bridge and cipher.
  */
 import {createHash} from 'node:crypto';
-import {mkdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {BridgeCall, KeyCipher} from './decisionModel';
 import {platformPersonas} from './platformModels';
@@ -146,6 +146,13 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
 
   /** Write one secret into one persona's vault, one receipt row per success. */
   const handOver = async(name: string, plaintext: string, encrypted_sha256: string, recipients: readonly string[], source: string) => {
+    if(!recipients.length) {
+      // No vault can hold it, so the key original stays uncovered: the Rust
+      // verifier would see an encrypted key with no receipt row and refuse the
+      // profile without naming anything to re-enter.
+      failures.push(`${source}: no persona vault can hold ${name} — no eligible persona to hand it to`);
+      return;
+    }
     const sha256 = sha256Hex(plaintext);
     for(const persona of recipients) {
       let ok = false;
@@ -220,12 +227,29 @@ export async function writeHandoverReceipt(opts: HandoverOptions): Promise<Hando
     }
     if(parsed === undefined) failures.push(`${VOICE_MODELS_FILE}: ${reason || 'could not be read'}`);
     else {
+      const voiceKey = (direction: 'tts' | 'stt'): string => {
+        const key = parsed?.defaults?.[direction]?.apiKey;
+        return typeof key === 'string' ? key : '';
+      };
+      if(!voiceKey('tts') && !voiceKey('stt')) {
+        // The file holds no key in either direction (a disabled direction with
+        // the key cleared). The verifier counts ANY existing voice-models.enc as
+        // an encrypted original, so an empty-of-secrets file would keep the
+        // migration NotProven forever: drop it — the profile is removed by the
+        // migration anyway and there is nothing in it to re-enter.
+        try {
+          unlinkSync(voicePath);
+          log?.(`handover: removed ${VOICE_MODELS_FILE}, it holds no key`);
+        } catch(err) {
+          failures.push(`${VOICE_MODELS_FILE} holds no key but could not be removed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       // Only a contact with a Voice ID picked carries the voice keys.
       const picks = parsed.voices && typeof parsed.voices === 'object' && !Array.isArray(parsed.voices) ? parsed.voices as Record<string, unknown> : {};
       const recipients = personas.filter((p) => Object.hasOwn(picks, p));
       for(const direction of ['tts', 'stt'] as const) {
-        const apiKey = parsed.defaults?.[direction]?.apiKey;
-        if(typeof apiKey !== 'string' || !apiKey) continue;
+        const apiKey = voiceKey(direction);
+        if(!apiKey) continue;
         const name = VOICE_SECRETS[direction];
         if(!recipients.length) {
           failures.push(`${VOICE_MODELS_FILE}: no contact has a Voice ID, so ${name} cannot be handed over`);

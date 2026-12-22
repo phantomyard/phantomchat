@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {BridgeCall, KeyCipher} from './decisionModel';
 import {
-  DECISION_MODEL_SECRET, EMBEDDINGS_GEMINI_SECRET, EMBEDDINGS_OPENAI_COMPATIBLE_SECRET, HANDOVER_FILE,
+  DECISION_MODEL_FILE, DECISION_MODEL_SECRET, EMBEDDINGS_GEMINI_SECRET, EMBEDDINGS_OPENAI_COMPATIBLE_SECRET, HANDOVER_FILE,
   VOICE_MODELS_FILE, VOICE_SECRETS, writeHandoverReceipt
 } from './handoverReceipt';
 
@@ -133,6 +133,21 @@ describe('writeHandoverReceipt — decision-model.json', () => {
     expect(bridge.secrets.map((s) => s.persona)).toEqual(['aria']);
   });
 
+  it('complete:false when no eligible persona can hold the key', async() => {
+    for(const bridge of [fakeBridge({personas: []}), fakeBridge({personas: ['ops1'], platform: ['ops1']})]) {
+      const {profileDir, cipher} = setup({bridge});
+      writeDecisionModel(profileDir, cipher, 'sk-jev-1');
+      const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher});
+      // An empty recipients list is NOT a silent success: the Rust verifier
+      // would still require decision-model.json's encrypted key to be covered.
+      expect(receipt.complete).toBe(false);
+      expect(receipt.error).toContain(DECISION_MODEL_FILE);
+      expect(receipt.error).toContain(DECISION_MODEL_SECRET);
+      expect(receipt.keys).toEqual([]);
+      expect(bridge.secrets).toEqual([]);
+    }
+  });
+
   it('complete:false with the key named when the ciphertext will not decrypt', async() => {
     const {profileDir, bridge, cipher, log} = setup();
     writeDecisionModel(profileDir, cipher, 'sk-jev-1');
@@ -223,6 +238,20 @@ describe('writeHandoverReceipt — voice-models.enc', () => {
     expect(receipt.error).toContain(VOICE_MODELS_FILE);
     expect(receipt.keys).toEqual([]);
   });
+
+  it('drops a voice file that holds no key in either direction', async() => {
+    const {profileDir, bridge, cipher, log} = setup();
+    // A disabled direction with the key cleared: persist() still wrote the file.
+    writeVoice(profileDir, cipher, {ttsKey: '', sttKey: '', voices: {aria: 'alloy'}});
+    const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher, log});
+    // The Rust verifier counts ANY existing voice-models.enc as an encrypted
+    // original, so a keyless file must not stay behind to refuse the migration.
+    expect(receipt.complete).toBe(true);
+    expect(receipt.keys).toEqual([]);
+    expect(bridge.secrets).toEqual([]);
+    expect(() => readFileSync(join(profileDir, VOICE_MODELS_FILE))).toThrow();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('holds no key'));
+  });
 });
 
 describe('writeHandoverReceipt — all three files together', () => {
@@ -254,5 +283,19 @@ describe('writeHandoverReceipt — all three files together', () => {
     const receipt = await writeHandoverReceipt({profileDir, call: bridge.call, cipher});
     expect(receipt).toEqual({version: 1, complete: true, keys: []});
     expect(readReceipt(profileDir)).toEqual(receipt);
+  });
+});
+
+describe('hand-over receipt wiring in main.ts', () => {
+  it('rewrites the receipt after every settings-screen key change', () => {
+    const main = readFileSync(join(__dirname, 'main.ts'), 'utf8');
+    // Decision Model and Embeddings saves bypass desktop:phantombot:call.
+    expect(main).toMatch(/const result = await ensureDecisionModel\(\)\.save\(input\);\n[^]*?if\(result\.ok\) scheduleHandover\(\);/);
+    expect(main).toMatch(/const result = await ensureEmbeddings\(\)\.save\(input\);\n[^]*?if\(result\.ok\) scheduleHandover\(\);/);
+    // Voice save and Voice ID pick persist voice-models.enc.
+    expect(main).toContain("if(result.ok && (method === 'save' || method === 'setContact')) scheduleHandover();");
+    // Platform-model follow and adoption also rewrite keys.
+    expect(main).toContain('if(touched) scheduleHandover();');
+    expect(main).toContain(').then(() => scheduleHandover()), 45_000)');
   });
 });
