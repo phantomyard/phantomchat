@@ -13,6 +13,7 @@ import {PhantomChatPeerMapper} from './phantomchat-peer-mapper';
 import {getMessageStore} from './message-store';
 import type {StoredMessage} from './message-store';
 import {loadCachedPeerProfile, refreshPeerProfileFromRelays} from './peer-profile-cache';
+import {parseSecretCommand, readVaultSecretParam, vaultSecretNotSentText, vaultSecretPlaceholder} from './vault-secret';
 import type {NostrBotCommand} from './nostr-profile';
 import {buildPhantomChatMedia, healStoredFileRow, storedRowMedia, waveformToBase64} from './phantomchat-media-shape';
 import type {HealedFileRow, PhantomChatFileMetadata} from './phantomchat-media-shape';
@@ -353,6 +354,17 @@ function extractPeerId(peer: any): number | null {
 // A well-formed Telegram-style command name: 1-32 chars, letters/digits/_.
 // Anything else in a (relay-sourced, possibly hostile) kind-0 is dropped.
 const VALID_BOT_COMMAND = /^[a-zA-Z0-9_]{1,32}$/;
+
+/**
+ * Does `/secret NAME value` to this peer go to a vault? Yes for a phantom
+ * (kind-0 `bot`), and yes when the profile is not cached yet (fail safe: the
+ * value then never sits in the chat). No for a person whose profile is known.
+ */
+function peerTakesSecrets(pubkey: string): boolean {
+  const cached = loadCachedPeerProfile(pubkey);
+  if(!cached) return true;
+  return cached.profile?.bot === true;
+}
 
 /**
  * Build the single `userFull.bot_info` object from a peer's kind-0 profile.
@@ -2134,7 +2146,18 @@ export class PhantomChatMTProtoServer {
       // `chat-XXX-N` string into `['e', targetEventId]` — strfry rejects
       // with "invalid: unexpected size for fixed-size tag: e". Removing the
       // duplicate save closes that path.
-      const text = params?.message ?? '';
+      // `/secret NAME value` to a phantom goes to its vault (vault-secret.ts).
+      // The Worker took it off the composer text before Markdown parsing and
+      // passes it as `phantomchat_vault_secret`; a caller that skipped the
+      // Worker still has it in `message`. The wire carries a vault-secret
+      // envelope, and this device paints, stores and returns only the
+      // placeholder. To a person (known non-bot profile) it is plain text.
+      const secret = readVaultSecretParam(params?.phantomchat_vault_secret) ??
+        parseSecretCommand(params?.message ?? '');
+      const sendAsSecret = !!secret && peerTakesSecrets(peerPubkey);
+      const text: string = sendAsSecret ?
+        vaultSecretPlaceholder(secret.name) :
+        (secret ? `/secret ${secret.name} ${secret.value}` : (params?.message ?? ''));
       const twebPeerId = Math.abs(peerId);
       const nowMs = Date.now();
       const now = Math.floor(nowMs / 1000);
@@ -2198,7 +2221,21 @@ export class PhantomChatMTProtoServer {
       if(this.chatAPI.getActivePeer() !== peerPubkey) {
         await this.chatAPI.connect(peerPubkey);
       }
-      await this.chatAPI.sendText(text, {messageId, twebPeerId, timestampSec: now, msSlot, replyTo});
+      if(sendAsSecret) {
+        const sent = await this.chatAPI.sendVaultSecret(secret.name, secret.value, {messageId, twebPeerId, timestampSec: now, msSlot});
+        // Not queued for later (the queue is on disk): say so, and take the
+        // bubble away again. No mid in the reply = the Worker drops its copy.
+        if(!sent) {
+          const [{toast}, {default: rootScope}] = await Promise.all([import('@components/toast'), import('@lib/rootScope')]);
+          toast(vaultSecretNotSentText(secret.name));
+          // Awaited: the Worker re-reads the dialog when it gets the empty reply.
+          await rootScope.managers.appMessagesManager.deleteMessages(twebPeerId as any, [mid], false)
+          .catch((err: any) => console.warn(LOG_PREFIX, 'unsent secret: bubble cleanup failed:', err?.message ?? err));
+          return emptyUpdates;
+        }
+      } else {
+        await this.chatAPI.sendText(text, {messageId, twebPeerId, timestampSec: now, msSlot, replyTo});
+      }
 
       // Return the mid and date so the Worker's P2P shortcut can
       // re-assign the message's id from the temp value (0.0001) to the
@@ -2211,7 +2248,10 @@ export class PhantomChatMTProtoServer {
         date: now,
         seq: 0,
         phantomchatMid: mid,
-        phantomchatEventId: messageId
+        phantomchatEventId: messageId,
+        // The Worker replaces its copy of the message text with this, so a
+        // secret's value never stays in the Worker storage or the mirrors.
+        ...(secret ? {phantomchatText: text} : {})
       };
     } catch(err) {
       console.warn(LOG_PREFIX, 'sendMessage: failed', err);

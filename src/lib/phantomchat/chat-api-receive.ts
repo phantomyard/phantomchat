@@ -9,6 +9,7 @@
  * Each step is a pure function that can be unit tested.
  */
 
+import {vaultSecretPlaceholderForWire} from './vault-secret';
 import {DecryptedMessage} from './nostr-relay';
 import {getMessageStore, StoredMessage} from './message-store';
 import {getMessageRequestStore} from './message-requests';
@@ -135,6 +136,16 @@ export function isDeleteNotification(content: string): {eventIds: string[]} | nu
 
 /** Parse message content — handles JSON and plaintext */
 export function parseMessageContent(content: string): {id?: string; content: string; type?: string} {
+  // A secret for a phantom's vault (vault-secret.ts) is never shown or stored:
+  // every device that reads the envelope keeps only the placeholder text.
+  const secretPlaceholder = vaultSecretPlaceholderForWire(content);
+  if(secretPlaceholder !== null) {
+    let id: string | undefined;
+    try {
+      id = JSON.parse(content).id;
+    } catch{ /* unreachable: the placeholder check parsed it */ }
+    return {id, content: secretPlaceholder, type: 'text'};
+  }
   try {
     const parsed = JSON.parse(content);
     return {

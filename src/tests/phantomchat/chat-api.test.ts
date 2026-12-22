@@ -83,7 +83,7 @@ class MockRelayPool {
   private _publicKey = 'mock-pubkey-abc123';
   private _relays: RelayConfig[] = [];
 
-  publishCalls: Array<{recipientPubkey: string; plaintext: string}> = [];
+  publishCalls: Array<{recipientPubkey: string; plaintext: string; opts?: {selfCopy?: boolean}}> = [];
   publishResult: PublishResult = {successes: ['event-1'], failures: []};
 
   initializeCallCount = 0;
@@ -156,8 +156,8 @@ class MockRelayPool {
     this._connectedCount = 0;
   }
 
-  async publish(recipientPubkey: string, plaintext: string): Promise<PublishResult> {
-    this.publishCalls.push({recipientPubkey, plaintext});
+  async publish(recipientPubkey: string, plaintext: string, _replyTo?: unknown, opts?: {selfCopy?: boolean}): Promise<PublishResult> {
+    this.publishCalls.push({recipientPubkey, plaintext, ...(opts ? {opts} : {})});
     return this.publishResult;
   }
 
@@ -562,6 +562,69 @@ describe('ChatAPI', () => {
 
       expect(messageId).toBeDefined();
       // ChatAPI refuses to queue without an active peer - correctly marks as failed
+    });
+  });
+
+  describe('sendVaultSecret()', () => {
+    const VALUE = 'ghp_neverOnThisDevice_0000';
+
+    test('publishes a vault-secret envelope and keeps only the placeholder locally', async() => {
+      messageStoreMocks.saveMessage.mockClear();
+      (bridgeMocks as any).mapEventIdToMid = vi.fn().mockResolvedValue(424243);
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+
+      const sent = await chatApi.sendVaultSecret('GITHUB_TOKEN', VALUE, {messageId: 'chat-secret-1', twebPeerId: 777, timestampSec: 1000});
+      expect(sent).toBe(true);
+
+      expect(mockPool.publishCalls).toHaveLength(1);
+      const wire = JSON.parse(mockPool.publishCalls[0].plaintext);
+      expect(wire.type).toBe('vault-secret');
+      expect(JSON.parse(wire.content)).toEqual({name: 'GITHUB_TOKEN', value: VALUE});
+      // No self copy: an older app on another own device would show the value.
+      expect(mockPool.publishCalls[0].opts).toEqual({selfCopy: false});
+
+      const history = chatApi.getHistory();
+      expect(history[0].content).toBe('[secret GITHUB_TOKEN for the vault]');
+      const saved = messageStoreMocks.saveMessage.mock.calls.map((c) => c[0]);
+      expect(saved.length).toBeGreaterThan(0);
+      expect(JSON.stringify(saved)).not.toContain(VALUE);
+      expect(saved[0].type).toBe('text');
+      expect(saved[0].content).toBe('[secret GITHUB_TOKEN for the vault]');
+      delete (bridgeMocks as any).mapEventIdToMid;
+    });
+
+    test('never hands the secret to the offline queue', async() => {
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+      mockPool.simulateDisconnect();
+
+      const sent = await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-2'});
+      expect(sent).toBe(false);
+
+      expect(mockQueue.queueCallCount).toBe(0);
+      expect(JSON.stringify(mockQueue.queuedMessages)).not.toContain(VALUE);
+      expect(chatApi.getHistory()[0].status).toBe('failed');
+    });
+
+    test('an ordinary text send keeps its self copy', async() => {
+      mockPool.simulateConnect();
+      await chatApi.connect(PEER_ID);
+
+      await chatApi.sendText('hello', {messageId: 'chat-plain-1'});
+
+      expect(mockPool.publishCalls.at(-1)?.opts).toBeUndefined();
+    });
+
+    test('does not queue when every relay rejects it either', async() => {
+      mockPool.simulateConnect();
+      mockPool.publishResult = {successes: [], failures: [{url: 'wss://relay.test', error: 'fail'}]};
+      await chatApi.connect(PEER_ID);
+
+      const sent = await chatApi.sendVaultSecret('K', VALUE, {messageId: 'chat-secret-3'});
+      expect(sent).toBe(false);
+
+      expect(mockQueue.queueCallCount).toBe(0);
     });
   });
 
@@ -1305,6 +1368,15 @@ describe('ChatAPI', () => {
 
     afterEach(() => {
       api?.destroy();
+    });
+
+    test('a vault secret sends only the recipient wrap, over P2P and to the relays', async() => {
+      build({live: true, acked: true, relaysUp: true});
+
+      await api.sendVaultSecret('K', 'v', {messageId: 'app-secret'});
+
+      expect(selector.tryDeliver).toHaveBeenCalledWith(PEER_ID, [RECIPIENT_WRAP]);
+      expect(pool.publishWraps).toHaveBeenCalledWith([RECIPIENT_WRAP]);
     });
 
     test('direct-success: the wrap goes over P2P BEFORE the relay fan-out, and the ack marks it delivered', async() => {

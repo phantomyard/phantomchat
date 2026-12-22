@@ -17,6 +17,8 @@ import tsNow from '@helpers/tsNow';
 import PopupDeleteMegagroupMessages from '@components/popups/deleteMegagroupMessages';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import namedPromises from '@helpers/namedPromises';
+import {getPubkey} from '@lib/phantomchat/virtual-peers-db';
+import {resolveContactKindForPeer} from '@lib/phantomchat/contact-kind';
 
 export default class PopupDeleteMessages {
   constructor(
@@ -43,6 +45,14 @@ export default class PopupDeleteMessages {
     });
 
     const isMegagroup = await managers.appPeersManager.isMegagroup(peerId).catch(() => false);
+    // A PhantomChat direct chat (person or phantom). Its delete runs in VMT,
+    // which sends the gift-wrapped delete-notification when `revoke` is set.
+    const isP2PDirect = Number(peerId) >= 1e15;
+    // Not `isBot`: the Worker's copy of a P2P user loses pFlags.bot
+    // (contact-kind.ts), so the cached kind-0 profile decides.
+    const isPhantom = isP2PDirect && await getPubkey(Number(peerId))
+    .then((pubkey) => resolveContactKindForPeer(pubkey, isBot))
+    .then(({kind}) => kind === 'phantom', () => isBot);
     if(isMegagroup && !messages.some((message) => message?.pFlags?.out)) {
       const participants = await managers.appProfileManager.getParticipants({
         id: peerId.toChatId(),
@@ -70,13 +80,20 @@ export default class PopupDeleteMessages {
     ) => {
       onConfirm?.();
 
-      // P2P delete: handle locally since Worker doesn't have the messages
+      // P2P delete: the rows are in the message-store, not on a server
       const peerIdNum = Number(peerId);
       if(peerIdNum >= 1e15 || peerIdNum <= -2e15) {
         // Delete from message-store and mirrors
         import('@lib/phantomchat/virtual-mtproto-server').then(async() => {
           const server = (window as any).__phantomchatMTProtoServer;
-          if(server) {
+          if(isP2PDirect) {
+            // Through the Worker, which calls VMT and then drops its own copy:
+            // with VMT alone the bubble comes back on the next chat render.
+            // "Also delete for <peer>" must go along, or the peer never learns
+            // of the delete.
+            await managers.appMessagesManager.deleteMessages(peerId, mids, !!checked?.size || !!revoke);
+          } else if(server) {
+            // Groups have no delete protocol yet: this device only.
             await server.handleMethod('messages.deleteMessages', {id: mids});
           }
           // Remove from mirrors
@@ -123,14 +140,17 @@ export default class PopupDeleteMessages {
 
     if(isMegagroup) {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessageMega' : 'AreYouSureDeleteFewMessagesMega';
-    } else if(isBot) {
+    } else if(isBot && !isP2PDirect) {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessageBot' : 'AreYouSureDeleteFewMessagesBot';
     } else {
       description = isSingleMessage ? 'AreYouSureDeleteSingleMessage' : 'AreYouSureDeleteFewMessages';
     }
 
     let canRevoke: number[] = mids.slice();
-    if(peerId === rootScope.myId || type === ChatType.Scheduled || isBot) {
+    // A Telegram bot cannot delete for both sides; a PhantomChat phantom can
+    // (phantombot redacts the message from its memory), so it gets the
+    // "Also delete for <phantom>" checkbox like a person does.
+    if(peerId === rootScope.myId || type === ChatType.Scheduled || (isBot && !isP2PDirect)) {
 
     } else if(peerId.isUser()) {
       canRevoke = canRevoke.filter((mid, idx) => {
@@ -147,7 +167,10 @@ export default class PopupDeleteMessages {
       if(canRevoke.length === mids.length) {
         checkboxes.push({
           text: 'DeleteMessagesOptionAlso',
-          textArgs: [peerTitleElement]
+          textArgs: [peerTitleElement],
+          // To a phantom, delete for both by default: a deleted message (a
+          // pasted token) should leave the phantom's memory too.
+          ...(isPhantom ? {checked: true} : {})
         });
       } else {
         description = isSingleMessage ? 'AreYouSureDeleteSingleMessageOnlyMe' : 'AreYouSureDeleteFewMessagesOnlyMe';

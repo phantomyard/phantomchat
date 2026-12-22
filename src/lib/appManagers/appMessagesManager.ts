@@ -9,6 +9,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import {parseSecretCommand, vaultSecretPlaceholder} from '@lib/phantomchat/vault-secret';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import type {ApiFileManager} from '@appManagers/apiFileManager';
 import type {MediaSize} from '@helpers/mediaSize';
@@ -1360,8 +1361,19 @@ export class AppMessagesManager extends AppManager {
 
     peerId = this.appPeersManager.getPeerMigratedTo(peerId) || peerId;
 
+    // `/secret NAME value` in a PhantomChat DM goes to the peer's vault
+    // (@lib/phantomchat/vault-secret). Take it off here, BEFORE Markdown
+    // parsing can change the value, and keep only the placeholder as the text.
+    let vaultSecret: {name: string, value: string} | undefined;
+    if(Number(peerId) >= 1e15 && !options.viaBotId && !options.webPage) {
+      vaultSecret = parseSecretCommand(text) ?? undefined;
+      if(vaultSecret) text = vaultSecretPlaceholder(vaultSecret.name);
+    }
+
     let entities = options.entities;
-    if(!options.viaBotId) {
+    if(vaultSecret) {
+      entities = [];
+    } else if(!options.viaBotId) {
       [text, entities] = parseMarkdown(text, entities);
     }
 
@@ -1427,7 +1439,9 @@ export class AppMessagesManager extends AppManager {
           effect: options.effect,
           allow_paid_stars: paidStars,
           suggested_post: message.suggested_post,
-          media
+          media,
+          // Read by VMT only (P2P DMs never reach MTProto serialization).
+          ...(vaultSecret ? {phantomchat_vault_secret: vaultSecret} : {})
         };
 
         const mergedOptions: MessagesSendMessage | MessagesSendMedia = {
@@ -1481,6 +1495,9 @@ export class AppMessagesManager extends AppManager {
               peerId,
               msgs: new Set<number>([tempId])
             });
+            // The dialog may still have the failed message on top, and it is
+            // saved with the dialog: it would be back after a reload.
+            this.reloadConversation(peerId);
             message.promise?.reject(new Error('[PhantomChat.chat] P2P send failed — VMT returned no phantomchatMid'));
             return;
           }
@@ -1489,6 +1506,15 @@ export class AppMessagesManager extends AppManager {
             this.deleteMessageFromStorage(storage, tempId);
             message.id = phantomchatMid;
             message.mid = phantomchatMid;
+          }
+
+          // A `/secret NAME value` sent to a phantom's vault: VMT returns the
+          // placeholder it stored, so the Worker's copy (and the mirror and
+          // the dialog preview built from it) never keeps the value.
+          const phantomchatText = (updates as any).phantomchatText;
+          if(typeof phantomchatText === 'string') {
+            message.message = phantomchatText;
+            message.entities = [];
           }
 
           delete message.pFlags.is_outgoing;
@@ -6620,14 +6646,20 @@ export class AppMessagesManager extends AppManager {
     // so bubbles remove on the sender's DOM. See
     // docs/fuzz-reports/FIND-676d365a/README.md.
     if(isP2PPeer(peerId as any)) {
+      // No pts: this is our own local delete, there is no server order to keep.
+      // With VMT's counter the update was dropped as a "duplicate" whenever the
+      // counter was not ahead of the Worker's, and the deleted message came back
+      // on the next chat render. The peer goes along because the update has no
+      // field for it, and findPeerIdByMids only knows Telegram-range mids.
       return this.apiManager.invokeApi('messages.deleteMessages', {revoke, id: mids})
-      .then((affectedMessages) => {
+      .then(() => {
         this.apiUpdatesManager.processLocalUpdate({
           _: 'updateDeleteMessages',
           messages: mids,
-          pts: affectedMessages.pts,
-          pts_count: mids.length
-        });
+          pts: undefined,
+          pts_count: undefined,
+          phantomchatPeerId: peerId
+        } as Update.updateDeleteMessages);
       });
     }
 
@@ -8328,7 +8360,9 @@ export class AppMessagesManager extends AppManager {
   private onUpdateDeleteMessages = (update: Update.updateDeleteMessages | Update.updateDeleteChannelMessages) => {
     const channelId = (update as Update.updateDeleteChannelMessages).channel_id;
     const mids = (update as any as Update.updateDeleteChannelMessages).messages.map((id) => this.appMessagesIdsManager.generateMessageId(id, channelId));
-    const peerId: PeerId = channelId ? channelId.toPeerId(true) : this.findPeerIdByMids(mids);
+    const peerId: PeerId = channelId ?
+      channelId.toPeerId(true) :
+      (update as {phantomchatPeerId?: PeerId}).phantomchatPeerId ?? this.findPeerIdByMids(mids);
 
     if(!peerId) {
       return;

@@ -1337,7 +1337,11 @@ export class NostrRelayPool {
   async publish(
     recipientPubkey: string,
     plaintext: string,
-    replyTo?: {eventId: string; relayUrl?: string}
+    replyTo?: {eventId: string; relayUrl?: string},
+    // `selfCopy: false` publishes the recipient wrap only. Set for a vault
+    // secret (vault-secret.ts): our other devices must never receive the value,
+    // because an older app there stores and shows an unknown envelope as text.
+    opts: {selfCopy?: boolean} = {}
   ): Promise<PublishResult> {
     const successes: string[] = [];
     const failures: {url: string; error: string}[] = [];
@@ -1377,7 +1381,8 @@ export class NostrRelayPool {
       }
 
       const wrapped = await this.wrapForSend(recipientPubkey, plaintext, replyTo);
-      wraps = wrapped.wraps;
+      // wraps[0] is the recipient copy, wraps[1] the self copy (sealAndWrapRumor).
+      wraps = opts.selfCopy === false ? wrapped.wraps.slice(0, 1) : wrapped.wraps;
       rumorId = wrapped.rumorId;
       rumor = wrapped.rumor;
     } catch(err) {

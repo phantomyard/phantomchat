@@ -1,3 +1,4 @@
+import {vaultSecretContent, vaultSecretPlaceholder} from './vault-secret';
 import {syncStep} from './session-sync-recovery';
 /**
  * ChatAPI - High-level composition layer for PhantomChat.chat 1:1 chat
@@ -55,7 +56,7 @@ export interface P2PFastPath {
 /**
  * Message types supported in chat
  */
-export type ChatMessageType = 'text' | 'image' | 'video' | 'gif' | 'file' | 'voice';
+export type ChatMessageType = 'text' | 'image' | 'video' | 'gif' | 'file' | 'voice' | 'vault-secret';
 
 /**
  * Delivery status of a message
@@ -807,6 +808,23 @@ export class ChatAPI {
   }
 
   /**
+   * Send a secret to the active peer's vault (vault-secret.ts). The wire
+   * carries a `vault-secret` envelope; this device stores and shows only the
+   * placeholder. The value is never written to the message store, the
+   * in-memory history or the offline queue: when no relay takes it, this
+   * returns false and the caller tells the user to send it again.
+   */
+  async sendVaultSecret(name: string, value: string, opts: {messageId?: string; twebPeerId?: number; timestampSec?: number; msSlot?: number}): Promise<boolean> {
+    const messageId = await this.sendMessage('vault-secret', vaultSecretContent(name, value), {
+      ...opts,
+      storedContent: vaultSecretPlaceholder(name),
+      noOfflineQueue: true,
+      noSelfCopy: true
+    });
+    return this.history.find((m) => m.id === messageId)?.status !== 'failed';
+  }
+
+  /**
    * Send a file message (consumed by Plan 02 for Blossom media).
    * Creates a kind 15 rumor content string with file metadata tags.
    *
@@ -902,8 +920,28 @@ export class ChatAPI {
     // media store row by this rumor id so it MERGES with the row saved here
     // (also rumor-id keyed) instead of creating a second, fileMetadata-less row
     // that renders as raw JSON. See sendFileMessage.
-    opts?: {mid?: number; messageId?: string; twebPeerId?: number; timestampSec?: number; msSlot?: number; replyTo?: {eventId: string; relayUrl?: string}; onPublishedRumorId?: (rumorId: string) => void}
+    opts?: {
+      mid?: number;
+      messageId?: string;
+      twebPeerId?: number;
+      timestampSec?: number;
+      msSlot?: number;
+      replyTo?: {eventId: string; relayUrl?: string};
+      onPublishedRumorId?: (rumorId: string) => void;
+      // What this device keeps (history + store row) when it must differ from
+      // the wire content. Set for a vault secret: the store gets the placeholder.
+      storedContent?: string;
+      // Never hand the payload to the offline queue (it persists to IndexedDB).
+      // Set for a vault secret: an unsent secret fails instead of resting on disk.
+      noOfflineQueue?: boolean;
+      // Publish the recipient wrap only, no copy for our own other devices.
+      // Set for a vault secret: an older app on another device would store and
+      // show the unknown envelope (and so the value) as text.
+      noSelfCopy?: boolean;
+    }
   ): Promise<string> {
+    // The text this device keeps. Equal to `content` except for a vault secret.
+    const localContent = opts?.storedContent ?? content;
     // The caller (VMT) may pre-allocate the id so it can render the optimistic
     // outgoing bubble BEFORE this publish/save runs — the row's mid (derived
     // from messageId + timestamp) then matches the already-painted bubble.
@@ -924,7 +962,7 @@ export class ChatAPI {
       from: this.ownId,
       to: peerOwnId || 'unknown',
       type,
-      content,
+      content: localContent,
       timestamp,
       status: 'sending'
     };
@@ -989,8 +1027,8 @@ export class ChatAPI {
           eventId: messageId,
           conversationId,
           senderPubkey: this.ownId,
-          content,
-          type: type === 'text' ? 'text' : 'file',
+          content: localContent,
+          type: type === 'text' || type === 'vault-secret' ? 'text' : 'file',
           timestamp: timestampSec,
           deliveryState: 'sending',
           mid: rowMid,
@@ -1057,7 +1095,7 @@ export class ChatAPI {
     // relay path below exactly as before.
     let directAcked = false;
     let directRumor: {rumor: NonNullable<PublishResult['rumor']>; rumorId: string} | undefined;
-    const direct = await this.sendDirectFirst(peerOwnId, wirePayload, messageId, opts?.replyTo, opts?.onPublishedRumorId);
+    const direct = await this.sendDirectFirst(peerOwnId, wirePayload, messageId, opts?.replyTo, opts?.onPublishedRumorId, !opts?.noSelfCopy);
 
     if(direct) {
       publishedRumorId = direct.rumorId;
@@ -1067,7 +1105,9 @@ export class ChatAPI {
       directRumor = {rumor: direct.rumor, rumorId: direct.rumorId};
     } else if(this.relayPool.isConnected()) {
       try {
-        const result: PublishResult = await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo);
+        const result: PublishResult = opts?.noSelfCopy ?
+          await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo, {selfCopy: false}) :
+          await this.relayPool.publish(peerOwnId!, wirePayload, opts?.replyTo);
         publishedRumorId = result.rumorId;
         if(publishedRumorId) {
           opts?.onPublishedRumorId?.(publishedRumorId);
@@ -1190,7 +1230,7 @@ export class ChatAPI {
       // rumor id, so the flush must not touch them.
       const msg = this.history.find((m) => m.id === messageId);
       if(msg) msg.status = 'delivered';
-      if(this.offlineQueue) {
+      if(this.offlineQueue && !opts?.noOfflineQueue) {
         this.offlineQueue.queue(peerOwnId, wirePayload, undefined, directRumor)
         .catch((e) => this.log.warn('[ChatAPI] relay backstop queue failed:', e?.message));
       }
@@ -1202,7 +1242,15 @@ export class ChatAPI {
       // deliveryState='sending' and will transition when the queue flushes.
       // A direct attempt that went unacknowledged hands its rumor over, so a
       // copy that did land silently dedups against the relay one.
-      await this.queueMessage(messageId, wirePayload, directRumor);
+      if(opts?.noOfflineQueue) {
+        this.log.warn('[ChatAPI] send failed and this payload may not be queued:', messageId);
+        // In memory only: updateMessageStatus would write the row again in the
+        // background, after the caller has deleted it.
+        const msg = this.history.find((m) => m.id === messageId);
+        if(msg) msg.status = 'failed';
+      } else {
+        await this.queueMessage(messageId, wirePayload, directRumor);
+      }
     }
 
     return messageId;
@@ -1494,7 +1542,8 @@ export class ChatAPI {
     wirePayload: string,
     messageId: string,
     replyTo: {eventId: string; relayUrl?: string} | undefined,
-    onPublishedRumorId: ((rumorId: string) => void) | undefined
+    onPublishedRumorId: ((rumorId: string) => void) | undefined,
+    selfCopy: boolean = true
   ): Promise<null | {rumorId: string; rumor: NonNullable<PublishResult['rumor']>; relayHandedOff: boolean; acked: boolean}> {
     const selector = this.transportSelector;
     const pool = this.relayPool as NostrRelayPool & Partial<Pick<NostrRelayPool, 'wrapForSend' | 'publishWraps'>>;
@@ -1509,7 +1558,9 @@ export class ChatAPI {
       this.log.warn('[ChatAPI] direct-first wrap failed, using relay path:', err?.message);
       return null;
     }
-    const {wraps, rumorId, rumor} = built;
+    const {rumorId, rumor} = built;
+    // wraps[0] is the recipient copy, wraps[1] the self copy.
+    const wraps = selfCopy ? built.wraps : built.wraps.slice(0, 1);
     onPublishedRumorId?.(rumorId);
 
     // Arm receipt matching on the rumor id BEFORE anything can acknowledge it.

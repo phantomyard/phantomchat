@@ -70,7 +70,7 @@ describe('deleteMessages — P2P mid short-circuit', () => {
     vi.restoreAllMocks();
   });
 
-  it('dispatches processLocalUpdate with pts_count === mids.length for a P2P peer', async() => {
+  it('dispatches a local delete without pts for a P2P peer, with the peer, so it is never dropped', async() => {
     const peerId = 1776497540742441;  // >=1e15 = P2P
     const mids = [1776497540742441, 1776497540742442];
 
@@ -79,7 +79,9 @@ describe('deleteMessages — P2P mid short-circuit', () => {
     const localUpdate = processLocalUpdateCalls.find((u) => u._ === 'updateDeleteMessages');
     expect(localUpdate).toBeDefined();
     expect(localUpdate.messages).toEqual(mids);
-    expect(localUpdate.pts_count).toBe(mids.length);
+    expect(localUpdate.phantomchatPeerId).toBe(peerId);
+    expect(localUpdate.pts).toBeUndefined();
+    expect(localUpdate.pts_count).toBeUndefined();
   });
 
   it('preserves non-P2P path unchanged (pts_count from server response)', async() => {
@@ -89,11 +91,10 @@ describe('deleteMessages — P2P mid short-circuit', () => {
     await appMessagesManager.deleteMessages(peerId, mids, true);
 
     const localUpdate = processLocalUpdateCalls.find((u) => u._ === 'updateDeleteMessages');
-    // Non-P2P still goes through server-id filter; for a mid that DOES round-trip,
-    // pts_count comes from affectedMessages (mocked to 0 here). Asserting the
-    // branch is distinguishable, not a specific value — the important property
-    // is that the P2P branch returns mids.length and this one does not.
+    // Non-P2P still goes through the server-id filter; for a mid that DOES
+    // round-trip, pts_count comes from affectedMessages (mocked to 0 here).
     expect(localUpdate).toBeDefined();
     expect(localUpdate.messages).toEqual(mids);
+    expect(localUpdate.pts_count).toBe(0);
   });
 });
