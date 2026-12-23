@@ -284,11 +284,14 @@ describe('NostrRelayPool', () => {
 
     it('benches a flapping relay and keeps the rest connected', async() => {
       const onMessage = vi.fn();
-      const pool = new NostrRelayPool({relays: [...DEFAULT_RELAYS], onMessage});
+      // One relay above the liveness floor (3): at the floor a benched relay is
+      // redialled at once, so the default list cannot show a resting bench.
+      const relays = [1, 2, 3, 4].map((i) => ({url: `wss://r${i}.test`, read: true, write: true}));
+      const pool = new NostrRelayPool({relays, onMessage});
       await pool.initialize();
 
       // All connected (connect-all).
-      expect(mockRelayInstances.filter((r: any) => r.connected).length).toBe(DEFAULT_RELAYS.length);
+      expect(mockRelayInstances.filter((r: any) => r.connected).length).toBe(relays.length);
       const firstActive = mockRelayInstances.filter((r: any) => r.connected)[0];
 
       // Flap the first relay past threshold: connect→drop, 3× quick.
@@ -302,7 +305,7 @@ describe('NostrRelayPool', () => {
 
       // The flapping relay is benched (disconnected); the rest carry on. The
       // liveness floor does NOT fire — the remaining relays are still active.
-      expect(pool.getConnectedCount()).toBe(DEFAULT_RELAYS.length - 1);
+      expect(pool.getConnectedCount()).toBe(relays.length - 1);
     });
 
     it('throttles per-relay reconnect backfills during a flap storm', async() => {
@@ -1149,8 +1152,8 @@ describe('NostrRelayPool', () => {
   });
 
   describe('default relays (Phase 3)', () => {
-    it('DEFAULT_RELAYS has the private relay plus four public fallbacks', () => {
-      expect(DEFAULT_RELAYS).toHaveLength(5);
+    it('DEFAULT_RELAYS has the private relay plus two public fallbacks', () => {
+      expect(DEFAULT_RELAYS).toHaveLength(3);
     });
 
     // Pinning one relay by name made this test a tripwire on every list change
