@@ -1,6 +1,7 @@
 {
   "relays": [
     "wss://phantom.relaybc923fbeaebc.phantombot.bot",
+    "wss://phantom.relay4c90b7ba1579.phantombot.bot",
     "wss://relay.primal.net",
     "wss://relay.nostrhub.fr"
   ]

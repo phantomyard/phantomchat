@@ -141,6 +141,7 @@ export interface RelayPoolOptions {
 const _testRelays = typeof window !== 'undefined' && (window as any).__phantomchatTestRelays;
 export const DEFAULT_RELAYS: RelayConfig[] = Array.isArray(_testRelays) ? _testRelays : [
   {url: 'wss://phantom.relaybc923fbeaebc.phantombot.bot', read: true, write: true},
+  {url: 'wss://phantom.relay4c90b7ba1579.phantombot.bot', read: true, write: true},
   {url: 'wss://relay.primal.net', read: true, write: true},
   {url: 'wss://relay.nostrhub.fr', read: true, write: true}
 ];
