@@ -1152,8 +1152,8 @@ describe('NostrRelayPool', () => {
   });
 
   describe('default relays (Phase 3)', () => {
-    it('DEFAULT_RELAYS has the private relay plus two public fallbacks', () => {
-      expect(DEFAULT_RELAYS).toHaveLength(3);
+    it('DEFAULT_RELAYS has two private relays plus two public fallbacks', () => {
+      expect(DEFAULT_RELAYS).toHaveLength(4);
     });
 
     // Pinning one relay by name made this test a tripwire on every list change
