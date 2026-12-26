@@ -233,8 +233,8 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
         requestAnimationFrame(() => (window as any).__hideBootSplash?.());
         const desktop = getDesktopApi();
         if(desktop?.moveIn || desktop?.moveOut) {
-          import('@lib/phantomchat/desktop-switch').then(({finishSwitch, offerExport}) => {
-            offerExport();
+          import('@lib/phantomchat/desktop-switch').then(async({finishSwitch, offerExport}) => {
+            await offerExport();
             return finishSwitch(identity.npub, toast);
           }).catch((err) => console.warn('[PhantomChatOnboardingIntegration] desktop switch:', err));
         }

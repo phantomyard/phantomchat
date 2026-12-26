@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {IDBFactory} from 'fake-indexeddb';
-import {encodeValue, decodeValue, exportStorage, finishSwitch, importIfWaiting, importStorage} from '@lib/phantomchat/desktop-switch';
+import {encodeValue, decodeValue, exportStorage, finishSwitch, importIfWaiting, importStorage, offerExport} from '@lib/phantomchat/desktop-switch';
 import {decryptKeys, encryptKeys, generateBrowserScopedKey, loadBrowserKey, loadEncryptedIdentity, saveBrowserKey, saveEncryptedIdentity} from '@lib/phantomchat/key-storage';
 
 const NPUB = 'npub1me';
@@ -26,11 +26,11 @@ function newProfile() {
   localStorage.clear();
 }
 
-async function signIn(npub = NPUB) {
+async function signIn(npub = NPUB, protectionType: 'none' | 'pin' = 'none') {
   const key = await generateBrowserScopedKey();
   const {iv, ciphertext} = await encryptKeys(KEYS, key);
   await saveBrowserKey(key);
-  await saveEncryptedIdentity({id: 'current', npub, displayName: 'Me', protectionType: 'none', iv, encryptedKeys: ciphertext, createdAt: 5});
+  await saveEncryptedIdentity({id: 'current', npub, displayName: 'Me', protectionType, iv, encryptedKeys: ciphertext, createdAt: 5});
 }
 
 const message = (i: number) => ({conversationId: i % 2 ? 'a' : 'b', eventId: 'e' + i, mid: i, content: 'héllo 👋 ' + i, raw: new Uint8Array([i % 256, 1])});
@@ -155,6 +155,34 @@ describe('desktop switch', () => {
     expect(api.read).not.toHaveBeenCalled();
     await finishSwitch('npub1here', vi.fn(), api);
     expect(api.finish).not.toHaveBeenCalled();
+  });
+
+  it('offers the move only for an account it can open', async() => {
+    const api = {onExport: vi.fn(() => () => {}), write: vi.fn(async() => {}), done: vi.fn(async() => {})};
+    await offerExport(api);
+    await signIn(NPUB, 'pin');
+    await offerExport(api);
+    expect(api.onExport).not.toHaveBeenCalled();
+    await expect(exported()).rejects.toThrow('PIN');
+    await signIn();
+    await offerExport(api);
+    expect(api.onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('says once that the old app stayed when nothing waits any more', async() => {
+    await fillOldApp(1);
+    const text = await exported();
+    newProfile();
+    const api = shell(text);
+    await importIfWaiting(undefined, api);
+    const tell = vi.fn();
+    api.finish.mockRejectedValue(new Error('no switch is waiting'));
+    await finishSwitch(NPUB, tell, api); // Still waiting: the next start tries again.
+    expect(tell).not.toHaveBeenCalled();
+    api.get.mockResolvedValue(null);
+    await finishSwitch(NPUB, tell, api);
+    await finishSwitch(NPUB, tell, api);
+    expect(tell).toHaveBeenCalledTimes(1);
   });
 
   it('reports once, and again only while the old app is closing', async() => {

@@ -182,6 +182,9 @@ function shapeOf(store: IDBObjectStore): StoreShape {
 
 // ─── Old app: export ───────────────────────────────────────────────
 
+/** Its key opens with a PIN or passphrase that only the user knows. */
+const isLocked = (record: EncryptedIdentityRecord) => (record.protectionType ?? 'none') !== 'none';
+
 /** Writes the account of this page. Resolves with its npub; throws when anything could not be read. */
 export async function exportStorage(write: (text: string) => Promise<unknown>): Promise<string> {
   let pending = '';
@@ -197,6 +200,7 @@ export async function exportStorage(write: (text: string) => Promise<unknown>): 
 
   const [record, key] = await Promise.all([loadEncryptedIdentity(), loadBrowserKey()]);
   if(!record || !key) throw new Error('not signed in');
+  if(isLocked(record)) throw new Error('this account is protected with a PIN or passphrase');
   const {seed, nsec} = await decryptKeys(record.iv, record.encryptedKeys, key);
   const {npub, displayName, nip05, createdAt} = record;
   await line({identity: {npub, displayName, nip05, createdAt, seed, nsec}});
@@ -238,9 +242,15 @@ export async function exportStorage(write: (text: string) => Promise<unknown>): 
   return npub;
 }
 
-/** Old app: export when its main process asks. Announces that this page can. */
-export function offerExport(api: DesktopMoveOutApi | undefined = getDesktopApi()?.moveOut): void {
+/**
+ * Old app: export when its main process asks. Announces that this page can. An
+ * account behind a PIN or passphrase cannot be opened here, so it is not
+ * offered the move and stays in the old app until the protection is off.
+ */
+export async function offerExport(api: DesktopMoveOutApi | undefined = getDesktopApi()?.moveOut): Promise<void> {
   if(typeof api?.onExport !== 'function') return;
+  const record = await loadEncryptedIdentity();
+  if(!record || isLocked(record)) return;
   api.onExport(() => {
     exportStorage((text) => api.write(text)).then(
       (npub) => api.done({npub}),
@@ -376,5 +386,11 @@ export async function finishSwitch(
     else tell('Your chats moved here and the old app is gone.');
   } catch(err) {
     console.error('[DesktopSwitch] finish failed:', err);
+    // Nothing waits any more: the user went on with the old app, or it could
+    // not be removed. Say so once instead of failing at every start.
+    const waiting = await api.get().catch((): undefined => undefined);
+    if(waiting !== null) return;
+    localStorage.removeItem(MOVED_KEY);
+    tell('Your chats moved here. The old PhantomChat app is still installed.');
   }
 }

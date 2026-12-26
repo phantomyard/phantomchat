@@ -694,7 +694,9 @@ browser storage, so nothing moves by itself.
    to this one (`switchInstall.ts`), then the page writes its sign-in, chats and
    preferences (`src/lib/phantomchat/desktop-switch.ts`), the engine stops, and
    the settings with keys are opened (`switchBundle.ts`). `ready.json` is written
-   last. Any earlier failure drops the bundle and this app goes on as before.
+   last. Any earlier failure drops the bundle, this app goes on as before and
+   asks again a day later. A bundle without `ready.json` is deleted when this app
+   quits and when it starts.
 3. The new app copies the in-app phantoms and settings, imports the page's file
    and signs in. Only then it deletes the bundle, moves this profile to the
    migration backups and removes this program (phantombot, `desktop/switch.rs`).
@@ -703,6 +705,10 @@ The bundle holds the account key in the clear: only this app can open it, only
 the new one can lock it again. The folder is 0700, its files 0600, and it exists
 only during the move. Opening this app after the hand-over asks whether to open
 the new app or go on with this one.
+
+Not offered to an account behind a PIN or passphrase (Settings > Key Protection):
+this app cannot open its key. It is offered at the next start after the user
+turns that off.
 
 Not offered on `.rpm` installs: the new app has no rpm. A `.deb` install stays
 until the user uninstalls it, because removing it needs the administrator.

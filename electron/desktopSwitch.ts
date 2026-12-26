@@ -84,8 +84,8 @@ export class DesktopSwitch {
       await steps.stopEngine();
       finishBundle(profile, settings, {id: randomUUID(), npub, program: steps.program, newApp});
     } catch(err) {
-      dropBundle(profile);
       if(stopped) steps.startEngine();
+      dropBundle(profile);
       throw err;
     }
     steps.leave(newApp);

@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DesktopSwitch} from './desktopSwitch';
-import {dropBundle, readReady} from './switchBundle';
+import {dropBundle, dropUnfinished, readReady} from './switchBundle';
 import {download, findNewApp} from './switchDownload';
 import {installNewApp, manifestPlatform, programPath, startCommand, type ThisApp} from './switchInstall';
 import type {KeyCipher} from './decisionModel';
@@ -45,7 +45,11 @@ function start(newApp: string): void {
 export async function alreadySwitched(): Promise<boolean> {
   const profile = app.getPath('userData');
   const ready = readReady(profile);
-  if(!ready) return false;
+  if(!ready) {
+    // A move that was cut off, by a crash or a power loss.
+    dropUnfinished(profile);
+    return false;
+  }
   if(existsSync(ready.newApp)) {
     const {response} = await dialog.showMessageBox({
       type: 'info',
@@ -94,6 +98,7 @@ export function initDesktopSwitch(options: SwitchOptions): void {
     if(options.fromApp(event)) moving.done(result);
   });
   if(!testApp && !platform) return;
+  app.on('will-quit', () => dropUnfinished(profile));
 
   const snoozedUntil = (): number | null => {
     try {
@@ -102,6 +107,8 @@ export function initDesktopSwitch(options: SwitchOptions): void {
       return null;
     }
   };
+
+  const askTomorrow = () => writeFileSync(settingsFile, JSON.stringify({remindLaterUntil: nextRemindLaterUntil()}));
 
   /** The checked installer on disk, in a folder only this user can write to. */
   const fetchNewApp = async(): Promise<boolean> => {
@@ -146,7 +153,7 @@ export function initDesktopSwitch(options: SwitchOptions): void {
         noLink: true
       });
       if(response !== 0) {
-        writeFileSync(settingsFile, JSON.stringify({remindLaterUntil: nextRemindLaterUntil()}));
+        askTomorrow();
         return;
       }
       switching = true;
@@ -171,6 +178,12 @@ export function initDesktopSwitch(options: SwitchOptions): void {
       // Only after "Switch now": a failed check or download is tried again.
       if(switching) {
         if(!win!.isDestroyed()) win!.setProgressBar(-1);
+        // Not every hour: each try downloads and installs the new app again.
+        try {
+          askTomorrow();
+        } catch(err) {
+          console.error('[switch] could not save when to ask again:', err instanceof Error ? err.message : err);
+        }
         await dialog.showMessageBox({type: 'error', message: `Could not move to ${NAME}`, detail: `${reason}\n\nThis app works on as before.`});
       }
     } finally {

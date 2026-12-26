@@ -9,8 +9,8 @@
  *
  * The keys are in the clear, because only this app can open them and only the
  * new app can close them again. So the folder is this user's alone, exists
- * only from "Switch now" until the new app has read it, and is dropped when
- * any step fails.
+ * only from "Switch now" until the new app has read it. It is dropped when any
+ * step fails, when this app quits half way, and at its next start after a crash.
  *
  * No Electron import.
  */
@@ -35,6 +35,16 @@ export const bundleDir = (profile: string) => join(profile, 'phantomyard-switch'
 
 export function dropBundle(profile: string): void {
   rmSync(bundleDir(profile), {recursive: true, force: true});
+}
+
+/** An unfinished bundle is of no use to anyone and holds the open key. Never throws: this app has to open. */
+export function dropUnfinished(profile: string): void {
+  if(readReady(profile)) return;
+  try {
+    dropBundle(profile);
+  } catch(err) {
+    console.error('[switch] could not delete the unfinished switch files:', err instanceof Error ? err.message : err);
+  }
 }
 
 export function startBundle(profile: string): void {
