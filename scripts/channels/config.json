@@ -239,7 +239,7 @@
     },
     "src/pages/phantomchat-onboarding-integration.ts": {
       "stable": "5dcb137562b5fa7002b281bd18dc1133fc1137691709cce38ab4b1b23f85cf00",
-      "preview": "342f620c11d72883a4af56cab89e54a0854ce31e96161e3ad42308e7d97caaa8",
+      "preview": "8256dfca674094eb9e72eaf9e48671223903530691e5d969a87f4548fabc2e39",
       "reason": "PR494 automatic sync recovery: bounded network/read attempts, cancellation fences, capped retries and throttled socket recovery. Cached groups/drafts remain intact; verified unapplied deltas retain per-peer send guards. Removes manual Retry and offline queue feedback. No persistent schema, identity, encryption or CRDT payload changes. Independent exact-head review required. Account catalog: additive account-scoped cache and optional folder/archive revision fields; existing group/identity/message database versions and wire records remain readable. Per-device encrypted shards preserve offline edits and permanent deletion proofs; both clients require catalog-capable Preview. Existing sync/send recovery remains guarded. Unit and real Linux Electron/PWA convergence plus old-frontend group-store reopening are required before publication; independent exact-head review requested. Catalog convergence repair: additive cache/wire format unchanged. Successful catalog reads repair missing or misplaced worker dialog rows and remove only orphan dialog projections after a fresh group-store recheck, independently of legacy metadata availability; history, records, identity and drafts remain intact. Synthetic group/session peers bypass Telegram channel pts polling; relay catch-up remains unchanged. Revision-zero folder migration retains existing legacy local modification/publication stamps. Unit regressions and real Linux Electron/PWA acceptance required; independent exact-head review requested. PR515: wires tagged shard reads and enables sharding only for the max-wins, tombstone-free read-state domain; no schema, identity or encryption change. Fast restore (#522): CRDT sync bridge passes the optional query options through to chatAPI. No stored-format or wire change. Startup/sync performance (#543): render-path, timing and in-memory caching. One additive localStorage key (phantomchat-canonical-relays, a disposable relay-list cache, ignored when absent or malformed); no schema, database, existing key or protocol change. Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "src/components/autonomousDialogList/base.ts": {
@@ -1484,12 +1484,12 @@
     },
     "electron/desktopSwitch.ts": {
       "stable": "absent",
-      "preview": "16d24a0c895e8a29b2326db8713ef5f13ae6827b9b9e1b6eaa4e53680bf3290d",
+      "preview": "d9dee4669058c1f8119bfc8edb51eebde483358c4b76ecab37fc5447d4d1d419",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "electron/switchBundle.ts": {
       "stable": "absent",
-      "preview": "7a7107197da966fce50d58c737d66aaa0d922b429d8fffbbde6f3ab9377d3abc",
+      "preview": "9cdeed33a5c417895f9c08155232e20192b1d58f66c581bbc221e20e4c0869d0",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "electron/switchDownload.ts": {
@@ -1499,7 +1499,7 @@
     },
     "electron/switchElectron.ts": {
       "stable": "absent",
-      "preview": "31e108470c9da1f7ac0513bcf53055ba28f28ad7703fa696da89d1ec99e2baff",
+      "preview": "724d2af067cc42ae8833a5a9b6e1a47a82764a79d99581aba9a7b169206820e2",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "electron/switchInstall.ts": {
@@ -1509,7 +1509,7 @@
     },
     "src/lib/phantomchat/desktop-switch.ts": {
       "stable": "absent",
-      "preview": "b45748f54e1599b999750a2b9dbba70ffa2792ec66eaa2d7215789081b1c1271",
+      "preview": "b4985bcb2fd59c26252985f1cbbb867fbef903f76317e7150f3d731f200c1ce2",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "src/pages/phantomchat/onboarding.ts": {
@@ -1521,6 +1521,11 @@
       "stable": "absent",
       "preview": "d2578b7afb065b8a98f88a74d0a45975162b758e0e1696dddf1f9059112f8aee",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
+    },
+    "electron/switchElectron.test.ts": {
+      "stable": "absent",
+      "preview": "165630bb1795567e343ff759d90e1b249abda01987feb892e866eb7f8db7fc92",
+      "reason": "Unit test only, never part of any bundle: the desktop switch wiring."
     }
   }
 }
