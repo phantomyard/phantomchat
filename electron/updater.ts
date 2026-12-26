@@ -135,7 +135,7 @@ let state: UpdateState;
  * dev runs and pre-6.6-era packages, which is exactly what distinguishes
  * them here.
  */
-function readPackageType(): PackageType | null {
+export function readPackageType(): PackageType | null {
   try {
     const raw = readFileSync(join(process.resourcesPath, 'package-type'), 'utf8').trim();
     return raw === 'deb' || raw === 'rpm' || raw === 'pacman' ? raw : null;

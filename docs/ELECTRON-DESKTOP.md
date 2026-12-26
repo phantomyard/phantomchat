@@ -681,3 +681,37 @@ The desktop engine pin must carry `voiceModels.providers/check` and independent
 `persona.configure({voice})` before this feature is merge-ready. The prerequisite
 engine PR is linked in the Voice Models application PR; no release or deployment
 is implied by preparing these changes.
+
+## Moving to the new Phantomyard Desktop
+
+This app's last job is to hand over to the new Phantomyard Desktop, which ships
+in the phantombot releases. Both apps show the same page, but each has its own
+browser storage, so nothing moves by itself.
+
+1. The new app is downloaded in the background from the chosen update ring and
+   checked against the signing key it uses for its own updates
+   (`electron/switchDownload.ts`). Releases before `FIRST_VERSION` cannot take
+   over and are never offered.
+2. The user is asked, once a day at most. "Switch now" installs the new app next
+   to this one (`switchInstall.ts`), then the page writes its sign-in, chats and
+   preferences (`src/lib/phantomchat/desktop-switch.ts`), the engine stops, and
+   the settings with keys are opened (`switchBundle.ts`). `ready.json` is written
+   last. Any earlier failure drops the bundle and this app goes on as before.
+3. The new app copies the in-app phantoms and settings, imports the page's file
+   and signs in. Only then it deletes the bundle, moves this profile to the
+   migration backups and removes this program (phantombot, `desktop/switch.rs`).
+
+The bundle holds the account key in the clear: only this app can open it, only
+the new one can lock it again. The folder is 0700, its files 0600, and it exists
+only during the move. Opening this app after the hand-over asks whether to open
+the new app or go on with this one.
+
+Not offered on `.rpm` installs: the new app has no rpm. A `.deb` install stays
+until the user uninstalls it, because removing it needs the administrator.
+
+**Release order.** The page code has to be on PWA Stable first (a new install
+opens Stable), then a phantombot release with the take-over, and only then a new
+Electron build. Check `FIRST_VERSION` against that phantombot release.
+
+To try it from a checkout: `PHANTOMYARD_SWITCH_APP=<program>` skips the download
+and moves to that program. Packaged builds ignore it.

@@ -120,6 +120,25 @@ export interface PhantomChatDesktopApi {
   decisionModel?: DesktopDecisionModelApi;
   /** Embeddings for every engine persona. Optional: older installs lack it. */
   embeddings?: DesktopEmbeddingsApi;
+  /** Electron's last update only: carry this account to the new app (desktop-switch.ts). */
+  moveOut?: DesktopMoveOutApi;
+  /** The new app only: take over what the Electron app left. */
+  moveIn?: DesktopMoveInApi;
+}
+
+export interface DesktopMoveOutApi {
+  /** Registering also tells main that this page can export. Returns an unsubscribe function. */
+  onExport(listener: () => void): () => void;
+  write(text: string): Promise<void>;
+  done(result: {npub: string} | {error: string}): Promise<void>;
+}
+
+export interface DesktopMoveInApi {
+  get(): Promise<{id: string, npub: string} | null>;
+  /** The file from byte `offset`; empty at its end. */
+  read(offset: number): Promise<ArrayBuffer>;
+  finish(id: string, npub: string): Promise<{removed: true, left: string[]} | {removed: false, reasons: string[]}>;
+  decline(): Promise<void>;
 }
 
 /** 'gemini', 'openai-compatible' or a Pi provider id from `providers()`. */

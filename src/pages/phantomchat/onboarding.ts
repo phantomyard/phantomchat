@@ -26,6 +26,7 @@ import Button from '@components/button';
 import InputField from '@components/inputField';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import {putPreloader} from '@components/putPreloader';
+import {didImportFail} from '@lib/phantomchat/desktop-switch';
 import {copyTextToClipboard} from '@helpers/clipboard';
 
 import './onboarding.css';
@@ -106,7 +107,9 @@ export class PhantomChatOnboarding {
 
     const description = document.createElement('p');
     description.classList.add('phantomchat-welcome-description');
-    description.textContent = 'Private and encrypted messaging using the decentralized Nostr protocol. Your keys, your data. No phone number or email required.';
+    description.textContent = didImportFail() ?
+      'Your chats could not be moved from the old PhantomChat app. They are still there: open the old app to keep using it, or restart this one to try again.' :
+      'Private and encrypted messaging using the decentralized Nostr protocol. Your keys, your data. No phone number or email required.';
 
     const divider = document.createElement('div');
     divider.classList.add('phantomchat-welcome-divider');

@@ -22,6 +22,7 @@ import rootScope from '@lib/rootScope';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import I18n, {checkLangPackForUpdates, i18n, LangPackKey} from '@lib/langPack';
 import {setGatePlaceholderResolver} from '@lib/phantomchat/gate-envelope';
+import {getDesktopApi} from '@lib/phantomchat/desktop-api';
 import '@helpers/peerIdPolyfill';
 import '@lib/polyfill';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -420,6 +421,15 @@ function setDocumentLangPackProperties(langPack: LangPackDifference.langPackDiff
   // the splash waits for the chat UI to paint.
   const bootProgress = (window as any).__bootProgress as undefined | ((step: number, total: number, label?: string) => void);
   bootProgress?.(1, 8, 'Setting up workspace');
+  // The new desktop app, right after the old one handed over: fill this page's
+  // storage before anything opens it, then start again on top of it.
+  if(getDesktopApi()?.moveIn) {
+    const {importIfWaiting} = await import('@lib/phantomchat/desktop-switch');
+    if(await importIfWaiting(() => bootProgress?.(1, 8, 'Moving your chats'))) {
+      location.reload();
+      return;
+    }
+  }
   // PhantomChat.chat: Telegram redirect disabled -- this is not a Telegram client
   // randomlyChooseVersionFromSearch();
   setSidebarLeftWidth();

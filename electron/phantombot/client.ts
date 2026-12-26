@@ -90,6 +90,7 @@ export class PhantombotHostClient {
   private pending = new Map<number, {resolve: (value: unknown) => void; reject: (err: HostError) => void}>();
   private turnListeners = new Map<string, TurnEventListener>();
   private exited: Promise<void> | undefined;
+  private retired = false;
 
   constructor(private readonly options: HostClientOptions) {}
 
@@ -99,6 +100,7 @@ export class PhantombotHostClient {
 
   private start(): ChildProcessWithoutNullStreams {
     if(this.child) return this.child;
+    if(this.retired) throw new HostError('host_exited', 'this app is moving to the new one');
     const env = {...process.env};
     // The host is a Bun binary, not Electron: never hand it Electron's node mode.
     delete env.ELECTRON_RUN_AS_NODE;
@@ -177,6 +179,16 @@ export class PhantombotHostClient {
         {code: 'internal', message: err instanceof Error ? err.message : String(err)};
       return {ok: false, error};
     }
+  }
+
+  /** Stop, and stay stopped until `resume`: a call no longer starts the host. */
+  retire(): Promise<void> {
+    this.retired = true;
+    return this.shutdown();
+  }
+
+  resume(): void {
+    this.retired = false;
   }
 
   /**
