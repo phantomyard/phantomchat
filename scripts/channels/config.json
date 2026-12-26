@@ -654,13 +654,13 @@
     },
     "electron/phantombot/pin.json": {
       "stable": "absent",
-      "preview": "14352b1c05bd49dfb7d31c3fd5fc042dbab5284b1c57293c0c9ddda493fca46b",
-      "reason": "Desktop shell only, never part of the web bundle: no browser storage format, schema or database changes. Existing data is proven by electron-upgrade-smoke. Now names the `latest` channel rather than a hand-maintained tag, so the desktop build bundles whichever phantombot release the principal promoted to Latest."
+      "preview": "32c9d8e5df33498d79b6f46206145996f0146675a4a6a966fe3cea572aa7d63e",
+      "reason": "Desktop shell only, never part of the web bundle: no browser storage format, schema or database changes. Existing data is proven by electron-upgrade-smoke. Now names the `latest` channel rather than a hand-maintained tag, so the desktop build bundles whichever phantombot release the principal promoted to Latest. Desktop switch (#560): names phantombot v1.1.560 and its commit, the last release with TypeScript source this app can compile. Build input only; no storage, schema or wire change. Independent exact-head review required."
     },
     "electron/phantombot/pin.test.mjs": {
       "stable": "absent",
-      "preview": "e8c1ef03429d185a0fbac102978d1bf83e6e4be028e0d7d96290c25a700d9838",
-      "reason": "Test only: pins the engine-channel contract (pin.json names `latest`, the build resolves and matches a Bun series, and an unknown channel or a tag without a commit is refused by calling resolveEngine with an injected pin) and ships no runtime code. Desktop shell only, never part of the web bundle: no browser storage format, schema or database changes."
+      "preview": "1bc05b47210a295e1874e2a645825607d4ebdbc40b959cf9119ea8060701338d",
+      "reason": "Test only: pins the engine-channel contract (pin.json names `latest`, the build resolves and matches a Bun series, and an unknown channel or a tag without a commit is refused by calling resolveEngine with an injected pin) and ships no runtime code. Desktop shell only, never part of the web bundle: no browser storage format, schema or database changes. Desktop switch (#560): the test now requires a tag with its commit. Test only. Independent exact-head review required."
     },
     "electron/phantombot/probe.ts": {
       "stable": "absent",
@@ -1494,7 +1494,7 @@
     },
     "electron/switchDownload.ts": {
       "stable": "absent",
-      "preview": "4a49cd51b0d28d2599c3cfda51e1248ba0a6a2582009d44aeb4f8e3ac83cdd05",
+      "preview": "f1aacb077d467e6c3fe3ed72aa7b674c47a8d2f31e0ab5af1ceba2e01b4ed9e3",
       "reason": "Move to the new Phantomyard Desktop: the page can write this origin's account and databases to the desktop shell (Electron, only after the user chose Switch now) and read them back in the new desktop app when it has no account yet. No new database, schema version or stored-row format; rows are copied as they are. One new localStorage key (phantomchat-switch-moved), only in the new app and removed after the move. Without the desktop API (the PWA) nothing runs. Independent exact-head review required."
     },
     "electron/switchElectron.ts": {

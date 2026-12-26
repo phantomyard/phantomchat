@@ -18,7 +18,7 @@ const MANIFEST = 'phantomyard-update.json';
 /** `plugins.updater.pubkey` in phantombot `app/src-tauri/tauri.conf.json`. */
 export const PUBLIC_KEY = 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5QkFCOUVCRDQwRURGRUIKUldUcjN3N1U2N202MmNOckU4dkd4K1JHUFpjUmY1RlN1cmM3ZnQ4R0FrdkhPclowNDljYTNvMzAK';
 /** The first release that can take over from this app (engine `desktop/switch.rs`). */
-export const FIRST_VERSION = '1.1.565';
+export const FIRST_VERSION = '1.1.566';
 
 export interface NewApp {
   version: string;
