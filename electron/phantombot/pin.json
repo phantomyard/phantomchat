@@ -1,4 +1,5 @@
 {
-  "channel": "latest",
+  "tag": "v1.1.560",
+  "commit": "5b03ca2dfcb99946cbc713d9a6d98089a4b1870c",
   "bun": "1.x"
 }

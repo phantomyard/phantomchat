@@ -2,10 +2,8 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {matchesBun, readPin, resolveEngine} from './build-host.mjs';
 
 /*
- * The engine is not pinned to a version any more: pin.json names a channel and
- * the build resolves it. These tests keep that honest — a pin that drifts back
- * to a hand-maintained tag, or a Bun series the build silently ignores, is the
- * failure the channel exists to prevent.
+ * pin.json names the last phantombot release with TypeScript source: later
+ * ones cannot be compiled into this app.
  */
 
 const env = {...process.env};
@@ -15,16 +13,11 @@ afterEach(() => {
 });
 
 describe('pin.json', () => {
-  it('names a channel the build can resolve, or a tag with its commit', () => {
+  it('names a tag with its commit, never the moving latest release', () => {
     const pin = readPin();
-    if(pin.channel) {
-      expect(pin.channel).toBe('latest');
-      expect(pin.tag).toBeUndefined();
-    } else {
-      expect(typeof pin.tag).toBe('string');
-      expect(pin.tag).toMatch(/^v\d+\.\d+\.\d+/);
-      expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
-    }
+    expect(pin.channel).toBeUndefined();
+    expect(pin.tag).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it('pins Bun as a series, the way phantombot releases pin it', () => {

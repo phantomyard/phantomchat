@@ -82,16 +82,14 @@ binary, `resources/phantombot/phantombot-host[.exe]`, with Pi embedded. The PWA
 reaches it through one general bridge, so a new PWA feature that uses the engine
 or its local PC tools needs no desktop build. Only a phantombot update does.
 
-- **Release-pinned, not version-pinned.** `electron/phantombot/pin.json` names a
-  channel (`{"channel": "latest"}`), and `electron/phantombot/build-host.mjs`
-  reads the phantombot release GitHub marks as **Latest** at build time. So there
-  is no version to remember: promote a phantombot release to Latest, cut a
-  desktop release, and that engine ships. The build checks phantombot out at the
-  resolved commit, installs with its own lockfile, and compiles `host.ts` with
-  `bun build --compile` for the job's OS and arch. The resolved tag and commit
-  ship as `resources/phantombot/pin.json` and in the release notes.
-  `PHANTOMBOT_HOST_REF` (plus `PHANTOMBOT_HOST_COMMIT`) forces a tag; a
-  `{tag, commit}` entry in `pin.json` still pins one deliberately. Builds need
+- **Pinned to the last TypeScript engine.** `electron/phantombot/pin.json` names
+  phantombot v1.1.560 and its commit. Later releases are Rust and have no source
+  this build could compile, so `{"channel": "latest"}` no longer works here.
+  `electron/phantombot/build-host.mjs` checks phantombot out at that commit,
+  installs with its own lockfile, and compiles `host.ts` with
+  `bun build --compile` for the job's OS and arch. The tag and commit ship as
+  `resources/phantombot/pin.json` and in the release notes.
+  `PHANTOMBOT_HOST_REF` (plus `PHANTOMBOT_HOST_COMMIT`) forces a tag. Builds need
   Bun `1.x` on PATH; `PHANTOMBOT_HOST=skip node electron/build.mjs` builds
   main/preload only.
 - **One binary, two roles.** `phantombot-host __pi …` is the embedded Pi (the
