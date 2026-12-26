@@ -15,6 +15,12 @@ import type {PresenceCapability, PresenceSettings} from './presence';
 export type {UpdateState, PermissionSettings, PermissionSetting, PresenceCapability, PresenceSettings};
 
 export interface PhantomChatDesktopApi {
+  /** Moving to the new Phantomyard Desktop: the page writes its account when asked. */
+  moveOut: {
+    onExport(listener: () => void): () => void;
+    write(text: string): Promise<void>;
+    done(result: {npub: string} | {error: string}): Promise<void>;
+  };
   /** Installed app version (electron app version, e.g. "1.0.42"). */
   getVersion(): Promise<string>;
   /** Host platform: 'linux' | 'win32' | 'darwin' ( | others as added). */
@@ -160,6 +166,16 @@ const api: PhantomChatDesktopApi = {
     const handler = (_event: unknown, state: UpdateState) => listener(state);
     ipcRenderer.on('desktop:update-state', handler);
     return () => ipcRenderer.removeListener('desktop:update-state', handler);
+  },
+  moveOut: {
+    onExport: (listener: () => void) => {
+      const handler = () => listener();
+      ipcRenderer.on('desktop:switch-export', handler);
+      ipcRenderer.send('desktop:switch-ready');
+      return () => ipcRenderer.removeListener('desktop:switch-export', handler);
+    },
+    write: (text: string) => ipcRenderer.invoke('desktop:switch-write', text),
+    done: (result: {npub: string} | {error: string}) => ipcRenderer.invoke('desktop:switch-done', result)
   },
   getPermissionSettings: () => ipcRenderer.invoke('desktop:get-permission-settings'),
   setPermissionSetting: (permission: string, setting: PermissionSetting) =>

@@ -5,10 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       phantombot-ref:
-        # Empty is the normal case: pin.json names the `latest` channel and the
-        # build bundles whatever phantombot release is marked Latest. Set a tag
-        # only to force one that is not (yet) the latest release.
-        description: 'phantombot tag to bundle (empty = latest release)'
+        # Empty is the normal case: pin.json names the last TypeScript engine.
+        # Later phantombot releases are Rust and cannot be bundled here.
+        description: 'phantombot tag to bundle (empty = pin.json)'
         required: false
         default: ''
 
@@ -70,11 +69,9 @@ jobs:
           VERSION="1.1.${GITHUB_RUN_NUMBER}"
           printf 'version=%s\ntag=phantomchat-v%s\n' "$VERSION" "$VERSION" >> "$GITHUB_OUTPUT"
 
-      # The engine is not pinned by hand any more: electron/phantombot/pin.json
-      # names a channel and this resolves it ONCE, so all four platform jobs
-      # bundle one tag+commit. Promoting a phantombot release to Latest is the
-      # whole update - dispatch this workflow and it carries that engine.
-      # PHANTOMBOT_HOST_REF overrides the channel for a deliberate one-off build.
+      # electron/phantombot/pin.json names the engine; this resolves it ONCE, so
+      # all platform jobs bundle one tag+commit. PHANTOMBOT_HOST_REF overrides
+      # it for a deliberate one-off build.
       - name: Resolve the phantombot engine release
         id: engine
         env:

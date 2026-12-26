@@ -36,6 +36,8 @@ import {createContactsAdapter, CONTACTS_SYNC_D_TAG, CONTACTS_SYNC_VERSION, CONTA
 import {createGroupsAdapter, mergeGroupsMaps, needsGroupMaterialization, GROUPS_SYNC_D_TAG, GROUPS_SYNC_VERSION, GROUPS_SYNC_ACCEPTED_VERSIONS, type GroupsLocalAdapter} from '@lib/phantomchat/groups-sync-adapter';
 import {createReadStateAdapter, mergeReadStateMaps, READ_STATE_SYNC_D_TAG, READ_STATE_SYNC_VERSION, READ_STATE_SYNC_ACCEPTED_VERSIONS} from '@lib/phantomchat/read-state-sync-adapter';
 import {markChatListReady, whenChatListReady} from '@lib/phantomchat/phantomchat-ready-gate';
+import {toast} from '@components/toast';
+import {getDesktopApi} from '@lib/phantomchat/desktop-api';
 import {watchChatListPaint} from '@lib/phantomchat/chat-list-paint';
 import {enableSessionSync, createGroupsReconciler, setGroupsSyncStatus, settleGroupsSyncPeers, onSessionSyncCleanup, markGroupsSyncStale, markChatSyncStale, setChatSyncStatus} from '@lib/phantomchat/session-sync-state';
 import {withStableSessionList} from '@lib/phantomchat/session-sync-ui';
@@ -229,6 +231,13 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
         stopChatListPaintWatch();
         bootProgress?.(8, 8, 'Ready');
         requestAnimationFrame(() => (window as any).__hideBootSplash?.());
+        const desktop = getDesktopApi();
+        if(desktop?.moveIn || desktop?.moveOut) {
+          import('@lib/phantomchat/desktop-switch').then(async({finishSwitch, offerExport}) => {
+            await offerExport();
+            return finishSwitch(identity.npub, toast);
+          }).catch((err) => console.warn('[PhantomChatOnboardingIntegration] desktop switch:', err));
+        }
       });
 
       // Kick off background relay fetch to pick up edits made from other devices.

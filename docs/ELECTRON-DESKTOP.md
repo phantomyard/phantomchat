@@ -82,16 +82,14 @@ binary, `resources/phantombot/phantombot-host[.exe]`, with Pi embedded. The PWA
 reaches it through one general bridge, so a new PWA feature that uses the engine
 or its local PC tools needs no desktop build. Only a phantombot update does.
 
-- **Release-pinned, not version-pinned.** `electron/phantombot/pin.json` names a
-  channel (`{"channel": "latest"}`), and `electron/phantombot/build-host.mjs`
-  reads the phantombot release GitHub marks as **Latest** at build time. So there
-  is no version to remember: promote a phantombot release to Latest, cut a
-  desktop release, and that engine ships. The build checks phantombot out at the
-  resolved commit, installs with its own lockfile, and compiles `host.ts` with
-  `bun build --compile` for the job's OS and arch. The resolved tag and commit
-  ship as `resources/phantombot/pin.json` and in the release notes.
-  `PHANTOMBOT_HOST_REF` (plus `PHANTOMBOT_HOST_COMMIT`) forces a tag; a
-  `{tag, commit}` entry in `pin.json` still pins one deliberately. Builds need
+- **Pinned to the last TypeScript engine.** `electron/phantombot/pin.json` names
+  phantombot v1.1.560 and its commit. Later releases are Rust and have no source
+  this build could compile, so `{"channel": "latest"}` no longer works here.
+  `electron/phantombot/build-host.mjs` checks phantombot out at that commit,
+  installs with its own lockfile, and compiles `host.ts` with
+  `bun build --compile` for the job's OS and arch. The tag and commit ship as
+  `resources/phantombot/pin.json` and in the release notes.
+  `PHANTOMBOT_HOST_REF` (plus `PHANTOMBOT_HOST_COMMIT`) forces a tag. Builds need
   Bun `1.x` on PATH; `PHANTOMBOT_HOST=skip node electron/build.mjs` builds
   main/preload only.
 - **One binary, two roles.** `phantombot-host __pi …` is the embedded Pi (the
@@ -681,3 +679,43 @@ The desktop engine pin must carry `voiceModels.providers/check` and independent
 `persona.configure({voice})` before this feature is merge-ready. The prerequisite
 engine PR is linked in the Voice Models application PR; no release or deployment
 is implied by preparing these changes.
+
+## Moving to the new Phantomyard Desktop
+
+This app's last job is to hand over to the new Phantomyard Desktop, which ships
+in the phantombot releases. Both apps show the same page, but each has its own
+browser storage, so nothing moves by itself.
+
+1. The new app is downloaded in the background from the chosen update ring and
+   checked against the signing key it uses for its own updates
+   (`electron/switchDownload.ts`). Releases before `FIRST_VERSION` cannot take
+   over and are never offered.
+2. The user is asked, once a day at most. "Switch now" installs the new app next
+   to this one (`switchInstall.ts`), then the page writes its sign-in, chats and
+   preferences (`src/lib/phantomchat/desktop-switch.ts`), the engine stops, and
+   the settings with keys are opened (`switchBundle.ts`). `ready.json` is written
+   last. Any earlier failure drops the bundle, this app goes on as before and
+   asks again a day later. A bundle without `ready.json` is deleted when this app
+   quits and when it starts.
+3. The new app copies the in-app phantoms and settings, imports the page's file
+   and signs in. Only then it deletes the bundle, moves this profile to the
+   migration backups and removes this program (phantombot, `desktop/switch.rs`).
+
+The bundle holds the account key in the clear: only this app can open it, only
+the new one can lock it again. The folder is 0700, its files 0600, and it exists
+only during the move. Opening this app after the hand-over asks whether to open
+the new app or go on with this one.
+
+Not offered to an account behind a PIN or passphrase (Settings > Key Protection):
+this app cannot open its key. It is offered at the next start after the user
+turns that off.
+
+Not offered on `.rpm` installs: the new app has no rpm. A `.deb` install stays
+until the user uninstalls it, because removing it needs the administrator.
+
+**Release order.** The page code has to be on PWA Stable first (a new install
+opens Stable), then a phantombot release with the take-over, and only then a new
+Electron build. Check `FIRST_VERSION` against that phantombot release.
+
+To try it from a checkout: `PHANTOMYARD_SWITCH_APP=<program>` skips the download
+and moves to that program. Packaged builds ignore it.

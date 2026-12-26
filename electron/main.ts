@@ -58,7 +58,9 @@ import {
   isPermissionSetting,
   type PermissionSettings
 } from './permissions';
-import {initUpdater} from './updater';
+import {initUpdater, readPackageType} from './updater';
+import {readReady} from './switchBundle';
+import {alreadySwitched, initDesktopSwitch} from './switchElectron';
 import {quitForRealOnUpdateRestart} from './updateRestart';
 import {attachWindowDiagnostics, logsDir, startDiagnosticsAfterReady, startDiagnosticsEarly} from './diagnosticsElectron';
 import {LOG_FILE_NAME} from './diagnostics';
@@ -267,7 +269,10 @@ function detectPresenceCapability(): PresenceCapability {
 /** Reconcile the OS login entry with the user's stored choice. */
 function applyStartAtLogin(): void {
   if(!presenceCapability.autostart) return;
-  const on = effectivePresence(presenceSettings, presenceCapability).startAtLogin;
+  setStartAtLogin(effectivePresence(presenceSettings, presenceCapability).startAtLogin);
+}
+
+function setStartAtLogin(on: boolean): void {
   if(process.platform === 'linux') {
     const file = autostartPath(app.getPath('home'));
     const execPath = autostartTargetPath(process.env.APPIMAGE, process.execPath);
@@ -434,7 +439,8 @@ ipcMain.handle('desktop:phantombot:call', async(event, method: unknown, params: 
 });
 
 function ensurePhantombot(): PhantombotHostClient {
-  phantombot ??= new PhantombotHostClient({
+  if(phantombot) return phantombot;
+  phantombot = new PhantombotHostClient({
     binary: hostBinaryPath(app.isPackaged, process.resourcesPath, __dirname),
     root: join(app.getPath('userData'), 'phantombot'),
     log: (line) => console.log('[phantombot]', line),
@@ -445,6 +451,8 @@ function ensurePhantombot(): PhantombotHostClient {
       }
     }
   });
+  // Handed over already: its files are the new app's until the user says otherwise.
+  if(readReady(app.getPath('userData'))) void phantombot.retire();
   return phantombot;
 }
 
@@ -773,12 +781,18 @@ function createWindow(): void {
 }
 
 app.on('second-instance', () => {
-  // A second launch always brings the window back, even from the tray.
-  showMainWindow();
+  // A second launch always brings the window back, even from the tray. No
+  // frontend yet: still starting, or only asking about the finished move.
+  if(isDev || frontend) showMainWindow();
 });
 
-app.whenReady().then(() => {
-  if(isPhantombotProbe) return;
+app.whenReady().then(async() => {
+  if(isPhantombotProbe || !hasInstanceLock) return;
+  if(await alreadySwitched()) {
+    app.exit(0);
+    return;
+  }
+  phantombot?.resume();
   loadPermissionSettings();
   presenceSettings = readPresenceSettings(presenceSettingsPath(app.getPath('userData')));
   presenceCapability = detectPresenceCapability();
@@ -819,6 +833,24 @@ app.whenReady().then(() => {
   } catch(err) {
     console.error('updater init failed:', err instanceof Error ? err.message : err);
   }
+
+  initDesktopSwitch({
+    window: () => mainWindow,
+    fromApp,
+    cipher: decisionModelCipher,
+    packageType: readPackageType,
+    stopEngine: () => ensurePhantombot().retire(),
+    startEngine: () => {
+      ensurePhantombot().resume();
+      void ensurePhantombot().call('info', {});
+    },
+    quitForGood: () => {
+      // The new app has its own login entry. The stored choice moves along.
+      setStartAtLogin(false);
+      quitting = true;
+      app.quit();
+    }
+  });
 
   app.on('activate', () => {
     // macOS: clicking the dock icon reopens the hidden window.
