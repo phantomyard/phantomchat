@@ -58,8 +58,8 @@
       "stable": "fa6b94e9e8608446f352fb0f8c32b5da70a6b8348aa47afe5c71459920cb8609"
     },
     "src/config/state.ts": {
-      "preview": "f43b53ed7d4e021678e835280d7ee51b34005b2d9752c12f855be71f7ccd556a",
-      "reason": "Adds optional StateSettings.defaultChatFolderId. Optional key in the settings object: old channels preserve unknown keys opaquely and ignore them; no reset or migration on load.",
+      "preview": "32ede835c9f1f3a5f8201186de1f0fa75df769541ee73ea8679607c74fc0ce81",
+      "reason": "Adds optional StateSettings.defaultChatFolderId. Optional key in the settings object: old channels preserve unknown keys opaquely and ignore them; no reset or migration on load. Default text size 15: messagesTextSize default changes from 16 to 15 and an optional StateSettings.textSizeDefault15 marker is added. Same settings object, no schema or version change; Stable ignores the marker and reads any size from 12 to 20. Independent exact-head review required.",
       "stable": "f43b53ed7d4e021678e835280d7ee51b34005b2d9752c12f855be71f7ccd556a"
     },
     "src/helpers/dom/createFolderContextMenu.ts": {
@@ -1309,13 +1309,13 @@
     },
     "src/lib/phantomchat/openui/render.ts": {
       "stable": "absent",
-      "preview": "e96143565ed0a6f8bc637493c0129592ae9f74309e143b33100ddad60ff5e88c",
-      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. | Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change."
+      "preview": "37a7d5f6c5533a9b79c80b714afa0dcde861a98ccd0322b54226cc121cd7ad63",
+      "reason": "Mobile press model + forwarded cards (follow-up to #523): presentation and wire-additive only. No new databases, schema versions, stored-record formats or sync state. Touch: tap acts, long-press opens the menu, multi-select only via the menu, new Select text item. Forward re-sends text with a card fence relabelled openui-forwarded (drawn inert by Preview; Stable shows it as a code block, as it already does for openui) and drops the hidden action line. Independent exact-head review required. | Card links confirm in the app popup (confirmationPopup) instead of window.confirm; UI only, nothing persisted, no schema or stored-state change. Card form fields may start with a value (Input/Select/DateInput value, Checkbox checked). Presentation only; the submitted payload format is unchanged. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/schema.ts": {
       "stable": "absent",
-      "preview": "73cc1a4ce899fab023d3d88f2705bcad0a98aa76cadada01caf92ede3ab013d1",
-      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required."
+      "preview": "3b167ab1ca4d096126de4923909cfec077164a0ee70427316539f023ff4b3352",
+      "reason": " PhantomChat cards (OpenUI, #523): presentation and wire-additive only. No new databases, schema versions or stored-record formats; message rows keep the raw text as before. Outgoing chat rumors gain an inner ['caps','openui:1'] tag that Stable ignores (unknown tags are skipped). A card action message ends in a [openui-action:<base64>] text line that Preview hides; Stable shows it as a plain line. lang-core is a lazily-loaded dev dependency with its postinstall telemetry disabled. Independent exact-head review required. Card form fields may start with a value: four optional trailing arguments. Older apps ignore them. No stored-record or wire change. Independent exact-head review required."
     },
     "src/lib/phantomchat/openui/wire.ts": {
       "stable": "absent",
@@ -1526,6 +1526,11 @@
       "stable": "absent",
       "preview": "165630bb1795567e343ff759d90e1b249abda01987feb892e866eb7f8db7fc92",
       "reason": "Unit test only, never part of any bundle: the desktop switch wiring."
+    },
+    "src/lib/appManagers/utils/state/loadState.ts": {
+      "stable": "fd57ef2bd9ad616e3aa418c9b82a6554dcdc05f64b34f2c0757d21d66317e52c",
+      "preview": "f15f882a3ec19c3efdce7325abfd551f1c6ed4c458da2863eaec05e2f9b872a5",
+      "reason": "Default text size 15: on load, once per device, a saved messagesTextSize of exactly 16 (the old default) becomes 15 and the marker is saved in the same settings object. Every other size is kept. No reset, schema or version change. Independent exact-head review required."
     }
   }
 }

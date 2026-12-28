@@ -89,7 +89,7 @@
   --message-beside-button-margin: calc((var(--message-beside-button-size) + .5rem) * -1);
   --message-time-background: rgba(0, 0, 0, .35);
   --messages-container-width: #{$messages-container-width};
-  --messages-text-size: 16px;
+  --messages-text-size: 15px;
   --messages-line-height: 1.3125;
   // --messages-line-height: calc(var(--messages-text-size) + 5px);
   --messages-secondary-text-size: calc(var(--messages-text-size) - 2px);

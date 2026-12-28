@@ -343,9 +343,15 @@ function renderField(kind: string, p: Record<string, any>): HTMLElement {
   let input: HTMLInputElement | HTMLSelectElement;
   if(kind === 'Select') {
     const sel = el('select');
-    for(const o of strs(p.options)) {
+    const options = strs(p.options);
+    // A starting value that is not on the list is still what the draft says:
+    // show it, rather than quietly answer with the first option.
+    const start = str(p.value, 200);
+    if(start && !options.includes(start)) options.unshift(start);
+    for(const o of options) {
       const opt = el('option', '', o);
       opt.value = o;
+      if(o === start) opt.selected = true;
       sel.append(opt);
     }
     input = sel;
@@ -354,6 +360,9 @@ function renderField(kind: string, p: Record<string, any>): HTMLElement {
     i.type = kind === 'Checkbox' ? 'checkbox' : kind === 'DateInput' ? 'date' : 'text';
     if(kind === 'Input' && p.placeholder) i.placeholder = str(p.placeholder, 120);
     if(kind === 'Input') i.maxLength = 1000;
+    // The starting value. A date the browser cannot read leaves the field empty.
+    if(kind === 'Checkbox') i.checked = p.checked === true;
+    else if(p.value !== undefined && p.value !== null) i.value = str(p.value, 1000);
     input = i;
   }
   input.name = name;

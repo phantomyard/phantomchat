@@ -163,6 +163,20 @@ function CommonStateWriter(log: ReturnType<typeof logger>) {
 }
 
 export const STATE_STEPS = {
+  /**
+   * One time per device: the default text size went from 16 to 15. Every install
+   * has the old default SAVED, so changing the default alone would reach new
+   * installs only. A size other than 16 was chosen by the person and is kept; a
+   * 16 set after this ran is kept too. Must run before VALIDATE, which would
+   * fill the marker in from the defaults.
+   */
+  TEXT_SIZE_DEFAULT: (writer: ReturnType<typeof CommonStateWriter>) => {
+    const settings = writer.state.settings;
+    if(!settings || settings.textSizeDefault15) return;
+    if(settings.messagesTextSize === 16) settings.messagesTextSize = 15;
+    settings.textSizeDefault15 = true;
+    writer.push('settings', settings);
+  },
   REFRESH: (writer: ReturnType<typeof StateWriter>) => {
     const time = Date.now();
     if((writer.state.stateCreatedTime + REFRESH_EVERY) < time) {
@@ -271,6 +285,7 @@ async function loadStateForAccount(accountNumber: ActiveAccountNumber): Promise<
   if(accountNumber === 1) await STATE_STEPS.CHANGED_AUTH(writer);
   STATE_STEPS.REFRESH(writer);
   STATE_STEPS.VALIDATE(writer, STATE_INIT);
+  STATE_STEPS.TEXT_SIZE_DEFAULT(commonWriter);
   STATE_STEPS.VALIDATE(commonWriter, COMMON_STATE_INIT);
   const {newVersion, oldVersion} = STATE_STEPS.VERSION(writer);
 
@@ -333,6 +348,7 @@ async function loadOldState(): Promise<LoadStateResult> {
   await STATE_STEPS.CHANGED_AUTH(writer);
   STATE_STEPS.REFRESH(writer);
   STATE_STEPS.VALIDATE(writer, STATE_INIT);
+  STATE_STEPS.TEXT_SIZE_DEFAULT(commonWriter);
   STATE_STEPS.VALIDATE(commonWriter, COMMON_STATE_INIT);
   const {newVersion, oldVersion} = STATE_STEPS.VERSION(writer);
 

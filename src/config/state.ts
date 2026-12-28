@@ -46,6 +46,8 @@ export type AutoDownloadPeerTypeSettings = {
 
 export type StateSettings = {
   messagesTextSize: number,
+  /** The move of the default text size from 16 to 15 has been applied here. */
+  textSizeDefault15?: boolean,
   distanceUnit: 'kilometers' | 'miles',
   sendShortcut: 'enter' | 'ctrlEnter',
   animationsEnabled?: boolean, // ! DEPRECATED
@@ -280,7 +282,8 @@ const makeDefaultAppTheme = (
 };
 
 export const SETTINGS_INIT: StateSettings = {
-  messagesTextSize: 16,
+  messagesTextSize: 15,
+  textSizeDefault15: true,
   distanceUnit: 'kilometers',
   sendShortcut: 'enter',
   autoDownload: {

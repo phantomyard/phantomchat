@@ -180,6 +180,29 @@ describe('buttons and forms run on the phantom side', () => {
     expect(readable).toBe('▸ Deploy: env dev, note ship it, force yes, when -');
   });
 
+  const DRAFT = 'root = Card("Invoice", [f])\nf = Form("fix", [hours, term, vat, due], "Update")\n' +
+    'hours = Input("hours", "Hours", "Number of hours", "12")\nterm = Select("term", "Term", ["7 days", "14 days", "30 days"], "30 days")\n' +
+    'vat = Checkbox("vat", "Add VAT", true)\ndue = DateInput("due", "Due", "2027-01-31")';
+
+  it('a form starts filled in, and sends the draft with only what the person changed', async() => {
+    const onAction = vi.fn(async() => {});
+    const card = renderCard(DRAFT, {onAction, coarse: false})!;
+    const hours = card.querySelector('input[name=hours]') as HTMLInputElement;
+    expect([hours.value, hours.placeholder]).toEqual(['12', 'Number of hours']);
+    hours.value = '14';
+    card.querySelector('form')!.dispatchEvent(new Event('submit', {cancelable: true}));
+    await flush();
+    const [payload] = onAction.mock.calls[0] as unknown as [CardActionPayload];
+    expect(payload.values).toEqual({hours: '14', term: '30 days', vat: true, due: '2027-01-31'});
+  });
+
+  it('a starting value missing from the options is shown, never swapped for the first option', () => {
+    const card = renderCard('root = Card("X", [f])\nf = Form("f", [s])\ns = Select("s", "Term", ["7 days", "14 days"], "45 days")', {onAction: vi.fn(), coarse: false})!;
+    const select = card.querySelector('select')!;
+    expect(select.value).toBe('45 days');
+    expect([...select.options].map((o) => o.value)).toEqual(['45 days', '7 days', '14 days']);
+  });
+
   const LONG_FORM = 'root = Card("Feedback", [f])\nf = Form("feedback", [a, b, c, d, e], "Send")\n' +
     ['a', 'b', 'c', 'd', 'e'].map((n) => `${n} = Input("${n}", "Q ${n}")`).join('\n');
   const marked = (payload: CardActionPayload) => decodeActionMarker(`x\n${encodeActionMarker(payload)}`)!;
