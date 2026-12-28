@@ -399,6 +399,9 @@ export const PHANTOM_CARDS_V1_SCHEMA = {
         },
         "placeholder": {
           "type": "string"
+        },
+        "value": {
+          "type": "string"
         }
       },
       "required": [
@@ -422,6 +425,9 @@ export const PHANTOM_CARDS_V1_SCHEMA = {
           "items": {
             "type": "string"
           }
+        },
+        "value": {
+          "type": "string"
         }
       },
       "required": [
@@ -440,6 +446,9 @@ export const PHANTOM_CARDS_V1_SCHEMA = {
         },
         "label": {
           "type": "string"
+        },
+        "checked": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -456,6 +465,9 @@ export const PHANTOM_CARDS_V1_SCHEMA = {
           "type": "string"
         },
         "label": {
+          "type": "string"
+        },
+        "value": {
           "type": "string"
         }
       },
