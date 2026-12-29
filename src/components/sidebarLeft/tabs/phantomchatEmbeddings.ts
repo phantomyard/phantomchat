@@ -49,7 +49,7 @@ export const REEMBED_TEXT = 'Saving re-embeds every note with this model. Until 
 /** Confirm/Cancel before a save that re-embeds every note. True = go ahead. */
 export type ReembedConfirm = () => Promise<boolean>;
 
-async function confirmReembed(): Promise<boolean> {
+export async function confirmReembed(): Promise<boolean> {
   const {default: confirmationPopup} = await import('@components/confirmationPopup');
   try {
     await confirmationPopup({

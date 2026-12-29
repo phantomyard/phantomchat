@@ -29,6 +29,7 @@ export default class AppEditContactTab extends SliderSuperTab {
   private editPeer: EditPeer;
   private sharePhoneCheckboxField: CheckboxField;
   private contactPubkey: string | null = null;
+  private modelSettings: HTMLElement | undefined;
   public peerId: PeerId;
   /**
    * Opened from the Contacts list on a phone: the pane covers the chat, so it
@@ -122,9 +123,15 @@ export default class AppEditContactTab extends SliderSuperTab {
 
       // Provider: Provider, Model and the gated Voice ID, under ONE Save. It
       // goes below the name; Notifications and Delete Contact stay last.
-      if(isProvider) {
-        const {getDesktopPhantombot} = await import('@lib/phantomchat/desktop-api');
-        const bridge = getDesktopPhantombot();
+      // A desktop app that has them shows the phantom's own models, for its
+      // phantoms and for those of a phantombot installed on this PC alike.
+      const {getDesktopPhantombot, getDesktopPhantomSettings} = await import('@lib/phantomchat/desktop-api');
+      const bridge = getDesktopPhantombot();
+      if(bridge && contactPubkey && getDesktopPhantomSettings() && (isProvider || contactKind === 'phantom')) {
+        this.modelSettings = document.createElement('div');
+        void this.mountModels(contactPubkey, providerPersona)
+        .catch((err) => console.error('[PhantomChat] model settings', err));
+      } else if(isProvider) {
         if(bridge) {
           const [{mountProviderModelEditor, mountVoiceOnlyEditor}, {createContactVoicePicker}] = await Promise.all([
             import('@lib/phantomchat/provider-contact-editor'), import('@lib/phantomchat/voice-models')
@@ -236,6 +243,7 @@ export default class AppEditContactTab extends SliderSuperTab {
 
       this.scrollable.append(section.container);
       if(providerSection) this.scrollable.append(providerSection.container);
+      if(this.modelSettings) this.scrollable.append(this.modelSettings);
     }
 
     if(peerId) {
@@ -335,6 +343,39 @@ export default class AppEditContactTab extends SliderSuperTab {
       this.close();
       appSidebarRight.toggleSidebar(false);
     }, {listenerSetter: this.listenerSetter});
+  }
+  /** The phantom's models. Nothing for a phantom that does not run on this PC. */
+  private async mountModels(pubkey: string, persona: string | undefined): Promise<void> {
+    const middleware = this.middlewareHelper.get();
+    const {findPhantomTarget} = await import('@lib/phantomchat/local-phantom-offer');
+    const target = persona ? {persona} : await findPhantomTarget(pubkey);
+    if(!target || !middleware()) return;
+    const [{mountPhantomSettings}, desktop, voiceModels, {confirmReembed}, prefs] = await Promise.all([
+      import('@lib/phantomchat/phantom-settings-editor'),
+      import('@lib/phantomchat/desktop-api'),
+      import('@lib/phantomchat/voice-models'),
+      import('@components/sidebarLeft/tabs/phantomchatEmbeddings'),
+      import('@lib/phantomchat/contact-prefs')
+    ]);
+    const bridge = desktop.getDesktopPhantombot();
+    const embeddings = desktop.getDesktopEmbeddings();
+    const editor = await mountPhantomSettings(this.modelSettings, target, {
+      api: desktop.getDesktopPhantomSettings(),
+      call: (method, params) => bridge.call(method, params),
+      voiceCall: desktop.getDesktopVoiceModels()?.call,
+      serverVoice: () => voiceModels.createContactVoicePicker(pubkey),
+      embeddingProviders: embeddings?.providers ? () => embeddings.providers() : undefined,
+      confirmReembed,
+      // Only a Provider contact's prefs say what it runs on.
+      onHarnessSaved: async(harness) => {
+        if(!persona) return;
+        await prefs.setContactPrefs(pubkey, {harness}).catch((err) => {
+          console.warn('[PhantomChat] could not save the contact\'s CLI', err);
+        });
+      }
+    });
+    if(middleware()) middleware.onDestroy(() => editor.destroy());
+    else editor.destroy();
   }
 }
 
