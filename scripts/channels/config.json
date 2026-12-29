@@ -1539,7 +1539,7 @@
     },
     "src/lib/phantomchat/phantom-settings-editor.ts": {
       "stable": "absent",
-      "preview": "8ef6922828fbd167e5dca341d01cf3fcd33a2ec61cd6498d700d09e9ff01fc55",
+      "preview": "36ef89662c1b23a1f980bb7073ac80686aa84b315f912dc4df5c9a9059e35c4f",
       "reason": "Phantom settings: the desktop Edit pane shows a phantom's own models through desktop.phantomSettings, and the app offers the phantoms of a phantombot already installed. No IndexedDB, schema or protocol change; the only new browser state is the localStorage list phantomchat-local-phantom-offers (offers answered \"Not now\"), which older builds ignore. A new desktop bridge type is optional and feature-checked."
     }
   }

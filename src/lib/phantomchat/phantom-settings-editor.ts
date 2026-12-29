@@ -362,6 +362,7 @@ export async function mountPhantomSettings(
       check
     });
     const chainNote = noteLine('phantom-settings-chain-note');
+    chainNote.style.overflowWrap = 'anywhere'; // it names the program's path
     const apiBox = formColumn('phantom-settings-api');
     apiBox.style.padding = '0';
     apiBox.append(...brain.nodes);
