@@ -1,7 +1,9 @@
 /*
  * Every git tag this repo creates must live in the `phantomchat-v*` namespace.
  *
- * Why this is load-bearing and not style: the desktop Preview channel sets
+ * Why this is load-bearing and not style: the Electron app is retired, but the
+ * installs still out there keep reading this feed until they move to the new
+ * Phantomyard Desktop. The desktop Preview channel sets
  * electron-updater's `allowPrerelease`, and that code path resolves "latest" by
  * taking the FIRST entry of GitHub's releases.atom feed without checking that
  * the entry has a release or assets behind it. A bare `v1.0.N` tag — which
@@ -31,7 +33,7 @@ function code(source: string): string {
 describe('release tag namespace', () => {
   it('finds the workflows it is meant to police', () => {
     expect(workflows).toContain('deploy.yml');
-    expect(workflows).toContain('app-release.yml');
+    expect(workflows).toContain('pwa-promote.yml');
   });
 
   it.each(workflows)('%s creates no git tags', (file) => {
@@ -55,10 +57,7 @@ describe('release tag namespace', () => {
 
   it('publish-release.sh only ever creates a namespaced tag', () => {
     const script = readFileSync(join(process.cwd(), 'scripts', 'publish-release.sh'), 'utf8');
-    // The tag is the caller's first argument; app-release.yml must namespace it.
-    const workflow = readFileSync(join(WORKFLOW_DIR, 'app-release.yml'), 'utf8');
     expect(script).toMatch(/gh release create "\$TAG"/);
-    expect(workflow).toMatch(/phantomchat-v/);
-    expect(code(workflow)).not.toMatch(/TAG=["']?v\$\{?/);
+    expect(script).toMatch(/phantomchat-v/);
   });
 });

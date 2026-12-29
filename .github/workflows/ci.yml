@@ -2,7 +2,9 @@ name: PR checks — automatic on every PR
 
 # PRs check local and deployed compatibility, typechecks and unit tests, and
 # compile BOTH channels (pinned Stable + this PR's Preview) without publishing.
-# PWA Preview publishes on merge to main; Electron Preview and Stable promotion are manual.
+# PWA Preview publishes on merge to main; PWA Stable promotion is manual. Nothing
+# here builds or tests the retired Electron app: the desktop app ships from the
+# phantombot repository.
 on:
   pull_request:
     branches: [main]
@@ -57,12 +59,11 @@ jobs:
       # generates from the example. Seed it so the typecheck has it.
       - run: cp src/langPackLocalVersion.example.ts src/langPackLocalVersion.ts
       - run: pnpm install --frozen-lockfile
-      # Both type checks run BEFORE both channel gates, so a drifted approval
+      # The type check runs BEFORE both channel gates, so a drifted approval
       # table can never mask a genuine type error: a gate that failed first
-      # would skip the tsc steps and report "typecheck failed" for something
+      # would skip the tsc step and report "typecheck failed" for something
       # that is not a type error (#342).
       - run: npx tsc --noEmit
-      - run: pnpm run typecheck:electron
       # Named for what they test: an approval-table drift should not read as a type failure.
       - name: Check channel approvals against the repository pin
         run: pnpm check:channels
@@ -88,7 +89,11 @@ jobs:
       # `run` mode (not watch). The vitest config already excludes the
       # browser/Tor e2e suites and runs unit tests under jsdom.
       - run: node --test scripts/releases/registry.node-test.mjs
+      # Skips the tests of the retired Electron shell (list in vite.config.ts).
+      # A plain `pnpm exec vitest run` still runs them.
       - run: pnpm exec vitest run
+        env:
+          SKIP_ELECTRON_TESTS: '1'
 
   # Dry channel build: compiles the pinned Stable tree AND this PR's Preview
   # tree, then runs the cross-version storage smoke test between them. No

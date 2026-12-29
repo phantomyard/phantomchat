@@ -106,10 +106,11 @@ on the same identity, in addition to encrypted-key and message durability.
 
 ## Publication and manual promotion
 
-Every push or merge to main automatically builds and publishes PWA Preview only. Electron
-Preview and Stable promotion are manual. Pull requests run typechecks, unit tests and
-archive/promotion regression tests only. Four Actions buttons allow manual
-publication. PWA Preview accepts any reviewed branch; Electron Preview requires main:
+Every push or merge to main automatically builds and publishes PWA Preview only.
+PWA Stable promotion is manual. The Electron workflows are gone: the desktop app
+ships from the phantombot repository (see [RELEASE.md](RELEASE.md)). Pull requests run typechecks, unit tests and
+archive/promotion regression tests only. Two Actions buttons allow manual
+publication. PWA Preview accepts any reviewed branch:
 
 - `deploy.yml`: **PWA 1. Build + deploy to Preview — automatic on merge**. Builds the candidate and a
   separate promotion-ready candidate with Stable's asset-cache/build-marker
@@ -126,28 +127,14 @@ publication. PWA Preview accepts any reviewed branch; Electron Preview requires 
   browser smoke on the exact assembled payload: desktop/mobile boot, channel
   switching, encrypted identity recovery and offline message preservation. A
   failure blocks Pages deployment. Current Preview bytes are preserved.
-- `app-release.yml`: **Electron 1. Build + deploy to Preview — manual**. Builds, verifies,
-  signs/notarizes and publishes installers using the selected main commit.
-  No push or merge ever starts it.
-  Every job requires `refs/heads/main`; dispatching another branch skips all jobs,
-  including signing and publication.
-  Desktop versions are independently `1.1.<Electron workflow run_number>`;
-  the minor bump prevents downgrade from the previous shared PWA counter.
-  The candidate embedded frontend shares the binary version. No PWA workflow
-  run is needed. Existing native packaging/signature/feed verification remains.
-- `app-promote.yml`: **Electron 2. Promote Preview to Stable — manual**. Optional `tag` selects a
-  desktop Preview release. Empty selects the newest published, non-draft
-  `phantomchat-v*` Preview. Existing checksum/artifact gates
-  run before the same release becomes stable/latest; no rebuild or signing.
 
-Each build button always builds **and publishes to Preview**. Promotion is a
-separate explicit action. Merging to main publishes PWA Preview automatically and never builds Electron;
-Stable promotion remains manual for both products.
+The build button always builds **and publishes to Preview**. Promotion is a
+separate explicit action. Merging to main publishes PWA Preview automatically;
+Stable promotion remains manual.
 The workflow files must exist on the default branch before GitHub offers their
 manual buttons; the chosen branch must also contain the workflow implementation.
 Only dispatch trusted, reviewed branches for PWA publication: these jobs execute
-the selected branch code with publication credentials. Electron signing and
-publication jobs are restricted to main; this does not restrict PWA Preview.
+the selected branch code with publication credentials.
 
 PWA archives live in GitHub Packages (`ghcr.io/phantomyard/phantomchat-pwa`),
 one OCI artifact per build with a digest-checked `bundle.tar.gz` layer. They
@@ -162,8 +149,7 @@ candidate, so promotion uses exact verified assets without path rewriting.
 Preview publication preserves the last published Stable files byte-for-byte;
 the initial publication bootstraps Stable from the reviewed source pin.
 
-PWA publication and promotion share a non-cancelling concurrency group; desktop
-publication and promotion share a separate one. GitHub may replace an older
+PWA publication and promotion share a non-cancelling concurrency group. GitHub may replace an older
 pending dispatch when another is queued; inspect Actions before retrying.
 If Pages succeeds but recording publication fails, the workflow fails visibly:
 reconcile that successful deployment's archive record before another publication.
@@ -184,6 +170,3 @@ It never silently rolls Preview back. Archives with missing/corrupt assets or
 unsafe paths/links fail before Pages publication. The original source pin remains
 Electron's independent embedded Stable frontend baseline; changing PWA Stable
 never changes an installed Electron binary.
-
-Default Electron promotion never falls back to an older Preview when the newest
-published desktop release is already Stable; it stops with an explicit message.

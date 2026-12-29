@@ -112,6 +112,17 @@ if(USE_OWN_SOLID) {
   console.log('using original solid');
 }
 
+// Tests of the retired Electron shell and its packaging. PR checks skip them;
+// they go away together with electron/.
+const RETIRED_ELECTRON_TESTS = [
+  'electron/**',
+  'scripts/{after-install,merge-update-feed,restamp-update-feed}.test.ts',
+  'src/tests/desktopCsp.test.ts',
+  'src/tests/electronBuilderConfig.test.ts',
+  'src/tests/electronSmoke{Cleanup,FirstWindowTimeout,OfflineProfile,StopAwaitsExit}.test.ts',
+  'src/tests/{promote,publish}ReleaseScript.test.ts'
+];
+
 export default defineConfig({
   define: {
     'import.meta.env.VITE_VERSION': JSON.stringify(appVersion),
@@ -160,6 +171,7 @@ export default defineConfig({
   test: {
     // include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     exclude: [
+      ...(process.env.SKIP_ELECTRON_TESTS ? RETIRED_ELECTRON_TESTS : []),
       '**/node_modules/**',
       '**/.channel-build/**',
       '**/dist/**',

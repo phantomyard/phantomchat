@@ -1,11 +1,12 @@
 # Release & Deployment
 
-PhantomChat's PWA and Electron apps have independent publication pipelines.
+This repository publishes the PWA only. The Electron app is retired: its
+workflows are gone, and the desktop app now ships from the phantombot repository.
 The full artifact/storage contract is in [RELEASE-CHANNELS.md](RELEASE-CHANNELS.md).
 
 ## Pipeline
 
-The Actions sidebar lists five pipelines, each named for what it does and how
+The Actions sidebar lists three pipelines, each named for what it does and how
 it starts:
 
 - **PR checks — automatic on every PR** (`ci.yml`). PRs targeting `main` run `typecheck` and `test`, including
@@ -17,13 +18,12 @@ it starts:
 - **PWA 2. Promote Preview to Stable — manual** (`pwa-promote.yml`). Optional `release`; blank
   selects newest successfully published PWA Preview. Verifies checksummed assets,
   publishes the prepared Stable variant and preserves current Preview. No rebuild.
-- **Electron 1. Build + deploy to Preview — manual** (`app-release.yml`). Run workflow from `main`;
-  no push or merge ever starts it, and other branches skip every job. Builds native
-  apps, verifies runtime/packages, signs/notarizes and publishes a prerelease.
-  It does not require or dispatch a PWA workflow.
-- **Electron 2. Promote Preview to Stable — manual** (`app-promote.yml`). Optional `tag`; blank
-  selects newest published Electron Preview. Verifies every required platform
-  artifact and checksum before changing stable/latest metadata. No rebuild.
+
+The last Electron release, `phantomchat-v1.1.158`, **must stay published**: it is
+the update that moves people still on the old app to the new Phantomyard Desktop.
+Its code stays in `electron/` until everyone has moved. If that update ever needs a
+fix, restore `app-release.yml` and `app-promote.yml` from git history under the same
+file names (versions come from the workflow's run number).
 
 First merge the workflow definitions onto the default branch so GitHub offers
 these buttons. The selected branch must contain the updated workflow. Dispatch
@@ -32,11 +32,8 @@ Andrew owns publication and promotion; merging a PR publishes PWA Preview only.
 
 ## Versioning
 
-PWA uses `1.0.<deploy workflow run_number>`; Electron independently uses
-`1.1.<app-release workflow run_number>`. The minor bump prevents desktop version
-regression from the previous PWA-shared counter. The embedded candidate frontend
-and binary share the desktop release version; embedded Stable retains its source
-pin's version. Do not hand-edit package.json or tags to ship.
+PWA uses `1.0.<deploy workflow run_number>`. The retired Electron app used
+`1.1.<app-release workflow run_number>`. Do not hand-edit package.json or tags to ship.
 
 Vite embeds APP_VERSION and emits `/version` and `/version.json` (separately
 under `/preview/`). The installed PWA refreshes through its service worker and
@@ -45,9 +42,9 @@ without APP_VERSION use the pinned Stable version plus `-preview-local`.
 
 ## No bare tags
 
-Electron Preview's updater consumes the public `releases.atom` feed. An entry
+Old Electron Preview installs still read the public `releases.atom` feed. An entry
 without every desktop update feed/payload can poison Preview with 404s.
-Only real `phantomchat-v*` desktop releases belong in that public feed.
+Only the existing `phantomchat-v*` desktop releases belong in that public feed.
 
 PWA builds live in **GitHub Packages** (`ghcr.io/phantomyard/phantomchat-pwa`),
 never on the Releases page, and never as git tags. Each build is one OCI
@@ -83,10 +80,10 @@ unsafe archive paths fail before publication. No promotion rebuilds app code.
 Pages source is GitHub Actions. The custom domain in public/CNAME remains
 https://chat.phantomyard.ai with Stable `/` and Preview `/preview/index.html`.
 Both share identity and local databases. PWA publication/promotion serialize in
-one concurrency group; Electron operations serialize independently.
+one concurrency group.
 
 PWA jobs need `pages:write`, `id-token:write` and `contents:write` for private
-archive management. Electron publication/promotion need release write access.
+archive management.
 Preview publication retries a failed Pages deployment once after a 20-second
 artifact-metadata settling window, inside the same run. The second attempt must
 succeed before publication is recorded; it does not rebuild or recreate the
@@ -94,6 +91,3 @@ immutable archive. A fresh workflow dispatch is still required if both attempts
 fail after the archive has been created.
 
 No repository settings or live deployments are changed by merging the workflows.
-
-Default Electron promotion never falls back to an older Preview when the newest
-published desktop release is already Stable; it stops with an explicit message.
