@@ -116,7 +116,7 @@ if(USE_OWN_SOLID) {
 // they go away together with electron/.
 const RETIRED_ELECTRON_TESTS = [
   'electron/**',
-  'scripts/*.test.ts',
+  'scripts/{after-install,merge-update-feed,restamp-update-feed}.test.ts',
   'src/tests/desktopCsp.test.ts',
   'src/tests/electronBuilderConfig.test.ts',
   'src/tests/electronSmoke{Cleanup,FirstWindowTimeout,OfflineProfile,StopAwaitsExit}.test.ts',
