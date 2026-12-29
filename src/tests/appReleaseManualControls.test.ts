@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {load} from 'js-yaml';
@@ -9,20 +9,25 @@ type Workflow = {on: Record<string, unknown>; permissions?: Record<string, strin
 const readWorkflow = (name: string) => load(readFileSync(join(process.cwd(), '.github', 'workflows', name), 'utf8')) as Workflow;
 
 describe('independent release controls', () => {
-  it.each(['pwa-promote.yml', 'app-promote.yml'])('%s cannot build or publish on a push or merge', name => {
-    const workflow = readWorkflow(name);
+  it('no workflow builds, tests or promotes the retired Electron app', () => {
+    const dir = join(process.cwd(), '.github', 'workflows');
+    const names = readdirSync(dir).filter(name => /\.ya?ml$/.test(name));
+    expect(names.sort()).toEqual(['ci.yml', 'deploy.yml', 'pwa-promote.yml']);
+    for(const name of names) {
+      expect(JSON.stringify(readWorkflow(name)), name).not.toMatch(/electron-builder|install-electron|electron\/build|typecheck:electron|resolve-electron/);
+    }
+  });
+  it('PWA Stable promotion cannot build or publish on a push or merge', () => {
+    const workflow = readWorkflow('pwa-promote.yml');
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
     const scripts = Object.values(workflow.jobs).flatMap(job => job.steps).map(step => step.run || '').join('\n');
     expect(scripts).not.toContain('refs/heads/main');
-    if(name.includes('promote')) expect(scripts).not.toMatch(/pnpm (?:run )?build|electron-builder/);
+    expect(scripts).not.toMatch(/pnpm (?:run )?build|electron-builder/);
   });
   it('PWA Preview publishes automatically only from main and supports manual dispatch', () => {
     const workflow = readWorkflow('deploy.yml');
     expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
     expect(workflow.on.push).toEqual({branches: ['main']});
-  });
-  it('Electron Preview can only be started by hand, never by a push or merge', () => {
-    expect(Object.keys(readWorkflow('app-release.yml').on)).toEqual(['workflow_dispatch']);
   });
   it('Stable promotion boots the assembled artifact before deployment without rebuilding', () => {
     const steps = readWorkflow('pwa-promote.yml').jobs.promote.steps;
@@ -79,16 +84,5 @@ describe('independent release controls', () => {
     ].map(match => match[1]);
     expect(new Set(builderInputs).size).toBeGreaterThanOrEqual(8);
     for(const input of builderInputs) expect(relevant.test(input), `build.mjs reads ${input} but the changes filter does not match it`).toBe(true);
-  });
-  it('every Electron Preview job remains main-only', () => {
-    const workflow = readWorkflow('app-release.yml');
-    for(const job of Object.values(workflow.jobs)) {
-      expect((job as {if?: string}).if).toContain("github.ref == 'refs/heads/main'");
-    }
-  });
-  it('Electron release does not look up a PWA deploy version', () => {
-    const source = JSON.stringify(readWorkflow('app-release.yml'));
-    expect(source).not.toContain('workflows/deploy.yml');
-    expect(source).toContain('GITHUB_RUN_NUMBER');
   });
 });

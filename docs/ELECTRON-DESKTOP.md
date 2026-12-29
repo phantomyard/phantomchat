@@ -1,5 +1,11 @@
 # PhantomChat Desktop (Electron)
 
+> **Retired.** The desktop app now ships from the phantombot repository. The
+> Electron workflows were removed from this one and PR checks no longer cover
+> this code, so the release and signing steps below are history. The last
+> release, `phantomchat-v1.1.158`, stays published to move old installs over.
+> See [RELEASE.md](RELEASE.md).
+
 Reference for the Electron desktop app — development, packaging, releases,
 channels and installation. Part of issue #150; the web/PWA build is
 unaffected and continues to deploy via GitHub Pages (`docs/RELEASE.md`).

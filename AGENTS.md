@@ -107,9 +107,8 @@ hot paths that **violate** it. Don't reintroduce the violations below.
 
 10. **Desktop app (Electron): permissions stay default-deny, binary versions identify their
    own release.** Grant a new Chromium permission only by adding it to
-   `electron/permissions.ts` (app-origin only, with a test). The desktop
-   release version is `1.1.<github.run_number>` from its own manual, main-only workflow;
-   PWA releases are independent and never required to release Electron. The embedded Stable frontend retains its pinned release
+   `electron/permissions.ts` (app-origin only, with a test). The Electron
+   app is retired and has no release workflow; its last version is `1.1.158`. The embedded Stable frontend retains its pinned release
    version; its source promotion is independent of the desktop binary update ring
    (see `docs/RELEASE-CHANNELS.md`).
 

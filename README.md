@@ -133,10 +133,8 @@ Relay connections are made over **direct TLS WebSockets (`wss://`)**.
   conversations
 - Deployable from any static origin (GitHub Pages today; portable to any host
   or IPFS)
-- Linux desktop app (AppImage + `.deb`) and macOS app (Apple Silicon + Intel
-  DMGs) with independent manual releases; microphone, camera and
-  notifications work, every other permission is denied (see
-  [docs/ELECTRON-DESKTOP.md](docs/ELECTRON-DESKTOP.md))
+- Desktop app for Linux, macOS and Windows, released from the
+  [phantombot](https://github.com/phantomyard/phantombot) repository
 
 ### Not working / not yet implemented
 

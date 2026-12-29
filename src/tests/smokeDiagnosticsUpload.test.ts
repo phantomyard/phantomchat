@@ -14,9 +14,6 @@ const read = (file: string): Workflow =>
   load(readFileSync(join(process.cwd(), '.github', 'workflows', file), 'utf8')) as Workflow;
 
 const cases: Array<[string, string]> = [
-  ['app-release.yml', 'linux'],
-  ['app-release.yml', 'macos-package'],
-  ['app-release.yml', 'windows'],
   ['pwa-promote.yml', Object.keys(read('pwa-promote.yml').jobs).find(job =>
     read('pwa-promote.yml').jobs[job].steps.some(step => step.run?.includes('browser-smoke.mjs')))!],
 ];
