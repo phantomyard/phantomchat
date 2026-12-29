@@ -114,6 +114,11 @@ export interface PhantomChatDesktopApi {
    */
   localPersonas?: DesktopLocalPersonasApi;
   /**
+   * The models of one phantom on this PC: of this app, or of an installed
+   * phantombot. Optional: installs packaged before it shipped do not have it.
+   */
+  phantomSettings?: DesktopPhantomSettingsApi;
+  /**
    * Decision Model for every engine persona (issue #449). Optional: installs
    * packaged before it shipped do not have it.
    */
@@ -236,6 +241,64 @@ export interface DesktopLocalPersonasApi {
   allow(persona: string, ownNpub: string): Promise<LocalPersonasResult<{npub: string; added: boolean; restarted: boolean; restartError?: string}>>;
 }
 
+/** Which phantom: of this app's engine, or (`host`) of the installed phantombot. */
+export interface PhantomTarget {persona: string; host?: boolean}
+
+export type PhantomSlot = 'brain' | 'decisionModel' | 'embeddings' | 'tts' | 'stt';
+/** The app's shared model, or one of the phantom itself (`off` included). */
+export type PhantomModelSource = 'app' | 'own';
+
+/** A model as it is set up. Never the key. */
+export interface PhantomModel {
+  enabled?: boolean;
+  provider?: string | null;
+  model?: string | null;
+  baseUrl?: string | null;
+  hasKey: boolean;
+}
+
+export interface PhantomSettings {
+  /** Harness ids in order: 'claude', 'codex', 'pi-host', or 'native' (the API provider in `native`). */
+  chain: string[];
+  native?: PhantomModel;
+  decisionModel: PhantomModel & {judge?: boolean; router?: boolean};
+  embeddings: PhantomModel;
+  voice: {
+    tts: PhantomModel & {voice?: string | null};
+    stt: PhantomModel;
+    /** The provider of voice settings from before they had two directions. */
+    older?: string | null;
+  };
+  sources: Record<'decisionModel' | 'embeddings' | 'voice', PhantomModelSource>;
+  /** Its Voice ID from the app's shared voice model ('' = none). */
+  appVoice: string;
+}
+
+export interface PhantomSlotCheck {
+  /** null: nothing to test yet. */
+  ok: boolean | null;
+  detail: string;
+  models: string[];
+  voices?: string[];
+  dims?: number;
+}
+
+export type PhantomSettingsResult<T> =
+  | {ok: true; value: T}
+  | {ok: false; error: {code: string; message: string}};
+
+export interface DesktopPhantomSettingsApi {
+  get(target: PhantomTarget): Promise<PhantomSettingsResult<PhantomSettings>>;
+  /** Without an `apiKey` the stored one is tried, for its own provider and address only. */
+  check(target: PhantomTarget, slot: Record<string, unknown>): Promise<PhantomSettingsResult<PhantomSlotCheck>>;
+  /** What is not named stays as it is. Everything turned on is tested first. */
+  save(target: PhantomTarget, change: {
+    config: Record<string, unknown>;
+    sources?: Partial<Record<'decisionModel' | 'embeddings' | 'voice', PhantomModelSource>>;
+    appVoice?: string;
+  }): Promise<PhantomSettingsResult<{restarted: boolean; restartError?: string}>>;
+}
+
 export type DesktopPhantombotResult =
   | {ok: true; value: unknown}
   | {ok: false; error: {code: string; message: string}};
@@ -323,6 +386,18 @@ export function getDesktopPhantombot(): DesktopPhantombotApi | null {
 export function getDesktopVoiceModels() {
   const api = getDesktopApi()?.voiceModels;
   return typeof api?.call === 'function' ? api : null;
+}
+
+/** The models of one phantom, or null in the PWA and on installs packaged before it. */
+export function getDesktopPhantomSettings(): DesktopPhantomSettingsApi | null {
+  const api = getDesktopApi()?.phantomSettings;
+  return api && typeof api.get === 'function' && typeof api.check === 'function' && typeof api.save === 'function' ? api : null;
+}
+
+/** Scan for the phantoms of an installed phantombot, or null where it cannot. */
+export function getDesktopLocalPersonas(): DesktopLocalPersonasApi | null {
+  const api = getDesktopApi()?.localPersonas;
+  return api && typeof api.list === 'function' && typeof api.allow === 'function' ? api : null;
 }
 
 /** The Decision Model API, or null in the PWA and on installs packaged before #449. */

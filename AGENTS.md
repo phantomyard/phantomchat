@@ -227,6 +227,11 @@ in particular, follows the rules below. Reviewers reject a diff that breaks them
    picker per direction, and NO voice picker (only providers serving both
    directions are listed). A new model setting goes under
    **Settings > Specialized Models** as one more row, not as a new top-level row.
+   One phantom's own models are in its contact's Edit pane
+   (`phantom-settings-editor.ts`), for a phantom of the app and one of an
+   installed phantombot alike: the same parts, with a "Use" picker (App default,
+   Own model, Off) in place of the Enabled toggle. The shared screens are only
+   the default there, and a save sends only what was edited.
 3. **No "Load models" button.** Models load when the key or base URL field is
    left (blur), when the provider changes and a stored key fits, and on open when
    a key is stored. The saved choice shows on open with no network call.

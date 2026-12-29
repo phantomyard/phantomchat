@@ -324,6 +324,12 @@ export async function mountPhantomChatOnboarding(container: HTMLElement): Promis
       .then(({adoptLocalPhantomsAtBoot}) => adoptLocalPhantomsAtBoot(identity.publicKey))
       .catch((err) => console.warn('[PhantomChatOnboardingIntegration] local phantoms adopt failed:', err));
 
+      // Desktop only: a phantombot that was already on this PC has phantoms of
+      // its own. Offer them, once (local-phantom-offer.ts).
+      void import('@lib/phantomchat/local-phantom-offer')
+      .then(({offerLocalPhantomsAtBoot}) => offerLocalPhantomsAtBoot(identity.publicKey))
+      .catch((err) => console.warn('[PhantomChatOnboardingIntegration] local phantoms offer failed:', err));
+
       // --- Initialize PhantomChatSync ---
       // Wired after the gate (see the receive-boot note above) so no delivery
       // can reach the sync/projection pipeline before it exists.
