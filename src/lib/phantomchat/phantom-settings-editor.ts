@@ -120,6 +120,8 @@ interface ModelBlock {
   changed(): boolean;
   /** Load the model lists, when there is a key to ask with. */
   load(): Promise<void>;
+  /** The answer of `active` changed. */
+  refresh(): void;
   destroy(): void;
 }
 
@@ -132,6 +134,8 @@ function modelBlock(opts: {
   testId: string;
   keyLabel: string;
   slots: BlockSlot[];
+  /** Whether this slot is in use; the others are hidden and not asked for. */
+  active?: (slot: PhantomSlot) => boolean;
   providers: SettingsProvider[];
   /** The provider is picked elsewhere. */
   external?: boolean;
@@ -141,10 +145,14 @@ function modelBlock(opts: {
   onVoices?: (voices: string[]) => void;
 }): ModelBlock {
   const {testId, slots} = opts;
-  const first = slots[0].saved;
+  const inUse = () => slots.filter((s) => !opts.active || opts.active(s.slot));
+  /** The setting the provider and address on screen start from. */
+  let first = inUse()[0]?.saved;
   const providers = [...opts.providers];
-  if(first?.provider && !providers.some((p) => p.id === first.provider)) {
-    providers.push({id: first.provider, label: first.provider, needsBaseUrl: !!first.baseUrl});
+  for(const {saved} of slots) {
+    if(saved?.provider && !providers.some((p) => p.id === saved.provider)) {
+      providers.push({id: saved.provider, label: saved.provider, needsBaseUrl: !!saved.baseUrl});
+    }
   }
   let external = first?.provider ?? '';
   const {container: providerBox, picker} = labelledPicker({
@@ -169,7 +177,7 @@ function modelBlock(opts: {
   const typed = () => key.value.trim();
   /** The saved setting is for the provider and address on screen. */
   const fits = (saved?: PhantomModel) => !!saved && saved.provider === provider() && (!ownUrl() || sameUrl(saved.baseUrl, baseUrl()));
-  const stored = () => slots.every(({saved}) => !!saved?.hasKey && fits(saved));
+  const stored = () => inUse().every(({saved}) => !!saved?.hasKey && fits(saved));
   const askable = () => !!provider() && (ownUrl() ? !!baseUrl() : !!typed() || stored() || !!info()?.keyOptional);
   const automatic = () => opts.automatic?.(provider());
   const savedModel = (s: BlockSlot) => fits(s.saved) ? s.saved!.model ?? undefined : undefined;
@@ -181,7 +189,7 @@ function modelBlock(opts: {
     note.textContent = note0();
     for(const s of slots) {
       const chooser = models.get(s.slot)!;
-      showColumn(chooser.container, !automatic());
+      showColumn(chooser.container, inUse().includes(s) && !automatic());
       const model = savedModel(s);
       if(model) chooser.setModels([model], model);
       else chooser.clear(waiting());
@@ -204,7 +212,7 @@ function modelBlock(opts: {
     asked = ask;
     const mine = ++generation;
     note.textContent = 'Loading models...';
-    const results = await Promise.all(slots.map((s) => {
+    const results = await Promise.all(inUse().map((s) => {
       const model = models.get(s.slot)!.value() || savedModel(s);
       return opts.check({slot: s.slot, provider: provider(), ...(baseUrl() ? {baseUrl: baseUrl()} : {}), ...(typed() ? {apiKey: typed()} : {}), ...(model ? {model} : {})})
       .then((r) => ({s, r, why: r.ok === false ? r.detail || 'rejected' : undefined}), (err) => ({s, r: undefined as undefined, why: reason(err)}));
@@ -256,11 +264,31 @@ function modelBlock(opts: {
       if(!provider()) return 'choose a provider';
       if(ownUrl() && !baseUrl()) return 'enter the base URL';
       if(!typed() && !stored() && !info()?.keyOptional) return `enter the ${opts.keyLabel.toLowerCase()}`;
-      if(slots.some((s) => !block.value(s.slot).model)) return 'choose a model';
+      if(inUse().some((s) => !block.value(s.slot).model)) return 'choose a model';
       return undefined;
     },
     changed: () => !!typed() || screen() !== untouched,
     load,
+    refresh: () => {
+      const was = first;
+      first = inUse()[0]?.saved;
+      // Each slot may have its own provider: follow, unless another was picked.
+      const follow = !typed() && fits(was) && !!first?.provider && !fits(first);
+      if(follow) {
+        picker.setOptions(providers.map((p) => ({value: p.id, label: p.label})), first!.provider!);
+        return onProviderChanged();
+      }
+      // The models already picked stay; one that was not shown gets its list.
+      for(const s of slots) {
+        const chooser = models.get(s.slot)!;
+        showColumn(chooser.container, inUse().includes(s) && !automatic());
+      }
+      showStoredKey(key, stored());
+      note.textContent = note0();
+      ++generation;
+      asked = undefined;
+      void load();
+    },
     destroy: () => {
       ++generation;
       key.value = '';
@@ -273,6 +301,8 @@ function modelBlock(opts: {
 }
 
 type SourceChoice = PhantomModelSource | 'off';
+/** What voice is used for: each direction works without the other. */
+type VoiceUse = 'both' | 'tts' | 'stt';
 
 /**
  * Mount the settings of `target` into `parent` (sections append in order).
@@ -469,10 +499,22 @@ export async function mountPhantomSettings(
       voicePicker.setOptions([...(none ? [{value: '', label: 'No voice'}] : []), ...all.map((v) => ({value: v, label: v}))], none ? current : current || undefined);
       voicePicker.setDisabled(!none && !all.length);
     };
+    const savedUse: VoiceUse = state.sources.voice === 'app' || !!tts.enabled === !!stt.enabled ? 'both' : tts.enabled ? 'tts' : 'stt';
+    const {container: useBox, picker: usePicker} = labelledPicker({testId: 'phantom-settings-voice-use', label: 'Voice notes', placeholder: 'Choose', onChange: () => {
+      voiceBlock.refresh();
+      showVoice(voice.choice());
+    }});
+    usePicker.setOptions([
+      {value: 'both', label: 'Speak and listen'},
+      {value: 'tts', label: 'Speak only', hint: 'Answers with voice, does not hear yours'},
+      {value: 'stt', label: 'Listen only', hint: 'Reads your voice notes, answers in text'}
+    ], savedUse);
+    const voiceUse = () => (usePicker.getValue() ?? savedUse) as VoiceUse;
+    const uses = (direction: PhantomSlot) => voiceUse() === 'both' || voiceUse() === direction;
     const showVoice = (choice: SourceChoice) => {
       rememberVoice();
       voiceShown = choice;
-      showColumn(voiceBox, choice !== 'off');
+      showColumn(voiceBox, choice === 'app' || choice === 'own' && uses('tts'));
       if(choice === 'own') return fillVoices(ownVoices, ownVoice, false);
       if(voices.enabled) return fillVoices(voices.voices, appVoice, true);
       voicePicker.setOptions([]);
@@ -480,23 +522,29 @@ export async function mountPhantomSettings(
       voicePicker.setDisabled(true);
     };
     const mixed = !!stt.enabled && !!tts.enabled && (stt.provider !== tts.provider || !sameUrl(stt.baseUrl ?? '', tts.baseUrl ?? ''));
+    const voiceBlock = modelBlock({
+      testId: 'phantom-settings-voice',
+      keyLabel: 'API key',
+      slots: [{slot: 'tts', label: 'Text-to-speech model', saved: tts}, {slot: 'stt', label: 'Speech-to-text model', saved: stt}],
+      active: uses,
+      providers: voices.providers,
+      check,
+      onVoices: (ids) => {
+        ownVoices = ids;
+        if(voiceShown !== 'own') return;
+        rememberVoice();
+        fillVoices(ids, ids.includes(ownVoice) || !ids.length ? ownVoice : '', false);
+      }
+    });
+    voiceBlock.nodes.unshift(useBox);
     const voice = slot('Voice', 'phantom-settings-voice',
-      older ? `Voice notes both ways. Now on ${older}, set up with phantombot; choosing models here replaces that.` :
-        mixed ? `Voice notes both ways. Now on ${tts.provider} for speaking and ${stt.provider} for listening; a change here puts both on one provider.` :
-          'Voice notes both ways: how it answers with voice, and how it reads yours.',
-      'voice', !!(tts.enabled || stt.enabled || older), modelBlock({
-        testId: 'phantom-settings-voice',
-        keyLabel: 'API key',
-        slots: [{slot: 'tts', label: 'Text-to-speech model', saved: tts}, {slot: 'stt', label: 'Speech-to-text model', saved: stt}],
-        providers: voices.providers,
-        check,
-        onVoices: (ids) => {
-          ownVoices = ids;
-          if(voiceShown !== 'own') return;
-          rememberVoice();
-          fillVoices(ids, ids.includes(ownVoice) || !ids.length ? ownVoice : '', false);
-        }
-      }), {node: voiceBox, show: showVoice, destroy: () => voicePicker.destroy()});
+      older ? `Now on ${older}, set up with phantombot; choosing models here replaces that.` :
+        mixed ? `Now on ${tts.provider} for speaking and ${stt.provider} for listening; a change here puts both on one provider.` :
+          'How it answers with voice, and how it reads your voice notes.',
+      'voice', !!(tts.enabled || stt.enabled || older), voiceBlock, {node: voiceBox, show: showVoice, destroy: () => {
+        voicePicker.destroy();
+        usePicker.destroy();
+      }});
     const slots = [decision, embeddings, voice];
 
     nodes.push(chainSection.container, serverSection.container, ...slots.map((s) => s.container));
@@ -556,13 +604,14 @@ export async function mountPhantomSettings(
 
       rememberVoice();
       const voiceId = voice.choice() === 'own' ? ownVoice : appVoice;
-      if(voice.choice() === 'own' && voice.was === 'own' && ownVoice === (tts.voice ?? '') && !voice.block.changed()) return out;
+      if(voice.choice() === 'own' && voice.was === 'own' && voiceUse() === savedUse && ownVoice === (tts.voice ?? '') && !voice.block.changed()) return out;
       problem = plan(voice, 'voice', 'Voice', true, {tts: {enabled: false}, stt: {enabled: false}}, () => ({
-        tts: {...voice.block.value('tts'), enabled: true, voice: voiceId},
-        stt: {...voice.block.value('stt'), enabled: true}
+        // A direction that is not used is only switched off: its model stays stored.
+        tts: uses('tts') ? {...voice.block.value('tts'), enabled: true, voice: voiceId} : {enabled: false},
+        stt: uses('stt') ? {...voice.block.value('stt'), enabled: true} : {enabled: false}
       }));
       if(problem) return problem;
-      if(voice.choice() === 'own' && !voiceId) return 'Voice: choose a voice';
+      if(voice.choice() === 'own' && uses('tts') && !voiceId) return 'Voice: choose a voice';
       if(voice.choice() === 'app' && (voice.was !== 'app' || appVoice !== (state.appVoice ?? ''))) {
         out.sources.voice = 'app';
         out.appVoice = appVoice;

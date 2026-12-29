@@ -172,9 +172,63 @@ it('voice: its own voice, or one of the app\'s', async() => {
   expect(api.save).toHaveBeenLastCalledWith(expect.anything(), {config: {}, sources: {voice: 'app'}, appVoice: 'nova'});
 });
 
+const NO_VOICE = {enabled: false, provider: null as string, model: null as string, hasKey: false};
+
+it('a phantom that only listens stays that way, and needs no voice', async() => {
+  LISTS.stt = ['hear-1', 'hear-2'];
+  // Its provider is not the first of the list, and its speaking side was never set up.
+  const {api, editor} = await mount({voice: {tts: NO_VOICE, stt: {enabled: true, provider: 'groq', model: 'hear-1', hasKey: true}}});
+  LISTS.stt = ['hear-1'];
+  expect(q('phantom-settings-voice-use-value').textContent).toBe('Listen only');
+  expect(q('phantom-settings-voice-provider-value').textContent).toBe('groq');
+  expect(q('phantom-settings-voice-id').closest<HTMLElement>('[style*="display: none"]')).toBeTruthy();
+  expect(api.check.mock.calls.some(([, slot]) => slot.slot === 'tts')).toBe(false);
+  await editor.save();
+  expect(status()).toBe('Nothing to save');
+  pick('phantom-settings-voice-model-stt', 'hear-2');
+  await editor.save();
+  expect(api.save).toHaveBeenLastCalledWith(expect.anything(), {config: {voice: {
+    tts: {enabled: false},
+    stt: {provider: 'groq', model: 'hear-2', enabled: true}
+  }}, sources: {voice: 'own'}});
+});
+
+it('a phantom that only speaks stays that way', async() => {
+  const {api, editor} = await mount({voice: {tts: SETTINGS.voice.tts, stt: NO_VOICE}});
+  expect(q('phantom-settings-voice-use-value').textContent).toBe('Speak only');
+  await editor.save();
+  expect(status()).toBe('Nothing to save');
+  pick('phantom-settings-voice-id', 'echo');
+  await editor.save();
+  expect(api.save).toHaveBeenLastCalledWith(expect.anything(), {config: {voice: {
+    tts: {provider: 'openai', model: 'say-1', enabled: true, voice: 'echo'},
+    stt: {enabled: false}
+  }}, sources: {voice: 'own'}});
+});
+
+it('turning a direction on or off is a choice of its own', async() => {
+  const stt = {enabled: true, provider: 'groq', model: 'hear-1', hasKey: true};
+  const {api, editor, settle, store} = await mount({voice: {tts: SETTINGS.voice.tts, stt}});
+  // Each direction has its own provider: the one that is left is shown.
+  pick('phantom-settings-voice-use', 'stt');
+  await settle();
+  expect(q('phantom-settings-voice-provider-value').textContent).toBe('groq');
+  store({voice: {tts: {...SETTINGS.voice.tts, enabled: false}, stt}});
+  await editor.save();
+  expect(api.save).toHaveBeenLastCalledWith(expect.anything(), {config: {voice: {
+    tts: {enabled: false}, stt: {provider: 'groq', model: 'hear-1', enabled: true}
+  }}, sources: {voice: 'own'}});
+  api.save.mockClear();
+  // Both on one provider: the key of the other one is not enough.
+  pick('phantom-settings-voice-use', 'both');
+  await settle();
+  await editor.save();
+  expect(status()).toBe('Voice: enter the api key');
+  expect(api.save).not.toHaveBeenCalled();
+});
+
 it('voice settings from before two directions stay until they are replaced', async() => {
-  const none = {enabled: false, provider: null as string, model: null as string, hasKey: false};
-  const {api, editor} = await mount({voice: {tts: none, stt: none, older: 'elevenlabs'}});
+  const {api, editor} = await mount({voice: {tts: NO_VOICE, stt: NO_VOICE, older: 'elevenlabs'}});
   expect(q('phantom-settings-voice-source-value').textContent).toBe('Own model');
   pick('phantom-settings-main', 'harness:codex');
   await editor.save();
